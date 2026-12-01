@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "machine-learning-zoo"
 version = "0.1.0"
 description = "A comprehensive machine learning library with modular components for building and training various ML models"
 readme = "README.md"
-license = { file = "../LICENSE.md" }
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Machine Learning Zoo Contributors" }]
 maintainers = [{ name = "Machine Learning Zoo Contributors" }]
@@ -25,7 +26,6 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: GNU Affero General Public License v3",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.8",
@@ -111,6 +111,16 @@ dependencies = [
 # From nglab's root pyproject.toml.
 cloud = ["boto3>=1.34.0", "google-cloud-storage>=2.14.0", "zstandard>=0.22.0"]
 
+[project.scripts]
+mlzoo = "main:main"
+
+[project.urls]
+Homepage = "https://github.com/yourusername/machine-learning-zoo"
+Documentation = "https://machine-learning-zoo.readthedocs.io/"
+Repository = "https://github.com/yourusername/machine-learning-zoo"
+Issues = "https://github.com/yourusername/machine-learning-zoo/issues"
+Changelog = "https://github.com/yourusername/machine-learning-zoo/blob/main/CHANGELOG.md"
+
 [dependency-groups]
 dev = [
     "pytest>=9.0.3",
@@ -141,16 +151,6 @@ all = [
     { include-group = "docs" },
     { include-group = "gpu" },
 ]
-
-[project.scripts]
-mlzoo = "main:main"
-
-[project.urls]
-Homepage = "https://github.com/yourusername/machine-learning-zoo"
-Documentation = "https://machine-learning-zoo.readthedocs.io/"
-Repository = "https://github.com/yourusername/machine-learning-zoo"
-Issues = "https://github.com/yourusername/machine-learning-zoo/issues"
-Changelog = "https://github.com/yourusername/machine-learning-zoo/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 zip-safe = false
@@ -217,7 +217,6 @@ warn_unused_ignores = true
 warn_no_return = true
 warn_unreachable = true
 strict_equality = true
-show_error_codes = true
 
 [[tool.mypy.overrides]]
 module = [
