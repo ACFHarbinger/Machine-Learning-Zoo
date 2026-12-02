@@ -23,8 +23,9 @@ Interface changes:
   fell back to the ``"ptp"`` embedding when the env had no name).
 * Optimizer names go through :func:`~src.pipeline.nco.optim.build_optimizer` (``adam``, ``adamw``, ``rmsprop``);
   upstream accepted ``adam`` / ``adamw``.
-* Gradient clipping (upstream: ``max_grad_norm`` on the policy parameters) uses
-  :meth:`REINFORCE.clip_gradients`, which clips the policy and the critic as two groups.
+* Upstream A2C (manual optimisation) never clips gradients, so ``max_grad_norm`` defaults to ``0`` (no clipping)
+  here too. A positive ``max_grad_norm`` opts in to :meth:`REINFORCE.clip_gradients`, which clips the policy and the
+  critic as two groups.
 * Multistart training (``num_starts > 1``) compares every start with the value of its instance.
 
 Attributes:
@@ -115,10 +116,12 @@ class A2C(REINFORCE):
             normalize_advantage: Standardise the advantage (``(A - mean) / (std + 1e-8)``).
             critic_kwargs: Default-critic arguments (ignored when ``critic`` is given).
             kwargs: :class:`REINFORCE` arguments (``max_grad_norm``, ``num_starts``, ``seed``, ``device``, ...);
-                ``baseline``, ``optimizer`` and ``optimizer_kwargs`` are set by A2C.
+                ``baseline``, ``optimizer`` and ``optimizer_kwargs`` are set by A2C. ``max_grad_norm`` defaults to
+                ``0`` (no clipping, as upstream).
         """
         for key in ("baseline", "optimizer", "optimizer_kwargs", "entropy_weight", "normalize_advantage"):
             kwargs.pop(key, None)
+        kwargs.setdefault("max_grad_norm", 0.0)
         super().__init__(
             env,
             policy,

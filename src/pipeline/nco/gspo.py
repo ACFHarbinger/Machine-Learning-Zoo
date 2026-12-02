@@ -13,6 +13,10 @@ Changes from the clipped-surrogate (PPO) step of :class:`~src.pipeline.nco.clipp
 
 The diagnostics add ``avg_seq_length`` of the last mini-batch.
 
+Inherited from upstream (kept on purpose): ``L`` counts ``actions != 0``, i.e. it treats node 0 as the depot. On
+depot-less envs such as TSP, where node 0 is an ordinary city, the visit to node 0 is not counted, so ``L`` is one
+less than the tour length there.
+
 Attributes:
     GSPO: The algorithm (registered as ``"gspo"``).
 

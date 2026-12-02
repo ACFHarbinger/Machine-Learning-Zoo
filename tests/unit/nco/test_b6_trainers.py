@@ -63,6 +63,44 @@ def _changed(before: list[torch.Tensor], params: Any) -> bool:
     return any(not torch.equal(a, b) for a, b in zip(before, params, strict=True))
 
 
+def _probe_train_path(algo: Any, delta: float) -> dict[str, Any]:
+    """Run one full-batch train_step whose sampling log-likelihood is shifted down by ``delta``.
+
+    Before the first optimizer step the teacher-forced log-likelihood equals the sampled one, so the first
+    mini-batch sees ``new_log_p - old_log_p == delta`` exactly. The probe records the sampled actions and rewards,
+    and the ratio and advantage that reach ``calculate_actor_loss`` inside ``train_step``.
+    """
+    algo.ppo_epochs = 1
+    algo.mini_batch_size = 1.0
+    seen: dict[str, Any] = {}
+    original_forward = algo.policy.forward
+
+    def forward(td: Any, env: Any, *args: Any, **kwargs: Any) -> Any:
+        out = original_forward(td, env, *args, **kwargs)
+        if kwargs.get("actions") is None:
+            out = dict(out)
+            out["log_likelihood"] = out["log_likelihood"] - delta
+            seen["actions"] = out["actions"].detach().clone()
+            seen["reward"] = out["reward"].detach().clone()
+        return out
+
+    original_actor_loss = algo.calculate_actor_loss
+
+    def actor_loss(ratio: torch.Tensor, advantage: torch.Tensor) -> torch.Tensor:
+        seen["ratio"] = ratio.detach().clone()
+        seen["advantage"] = advantage.detach().clone()
+        return original_actor_loss(ratio, advantage)
+
+    algo.policy.forward = forward
+    algo.calculate_actor_loss = actor_loss
+    seen["metrics"] = algo.train_step(algo.env.generator(batch_size=[BATCH]))
+    return seen
+
+
+def _sorted(x: torch.Tensor) -> torch.Tensor:
+    return torch.sort(x.flatten()).values
+
+
 class TestTrainingSteps:
     """Every trainer runs on every env, with finite metrics, and updates the encoder."""
 
@@ -159,6 +197,24 @@ class TestA2C:
             assert torch.equal(a, b)
         assert other.critic_optimizer.state_dict()["state"].keys() == algo.critic_optimizer.state_dict()["state"].keys()
 
+    def test_no_gradient_clipping_by_default(self) -> None:
+        """Upstream A2C never clips: the default max_grad_norm is 0 and the step uses the raw gradients."""
+        env = get_env("tsp", num_loc=NUM_LOC, seed=0)
+        assert A2C(env, tiny_policy("tsp"), critic_kwargs=CRITIC_KWARGS).max_grad_norm == 0.0
+        algo = _algo("a2c")
+        clipped = _algo("a2c", max_grad_norm=1e-6)
+        assert clipped.max_grad_norm == pytest.approx(1e-6)
+        batch = algo.env.generator(batch_size=[BATCH])
+        metrics = algo.train_step(batch.clone())
+        metrics_clipped = clipped.train_step(batch.clone())
+        # same seed, same batch: the same pre-clip gradient norm, but only the opt-in run clips it
+        assert metrics["grad_norm"] == pytest.approx(metrics_clipped["grad_norm"], rel=1e-5)
+        assert metrics["grad_norm"] > 1e-3
+        grads = [p.grad for p in clipped.policy.parameters() if p.grad is not None]
+        assert float(torch.stack([g.norm() for g in grads]).norm()) == pytest.approx(1e-6, rel=1e-3)
+        grads = [p.grad for p in algo.policy.parameters() if p.grad is not None]
+        assert float(torch.stack([g.norm() for g in grads]).norm()) == pytest.approx(metrics["grad_norm"], rel=1e-5)
+
 
 class TestClippedSurrogate:
     def test_optimizer_steps_per_batch(self) -> None:
@@ -250,6 +306,51 @@ class TestGRPOVariants:
         algo.calculate_actor_loss(r, adv).backward()
         torch.testing.assert_close(r.grad, -adv / 3)
 
+    def test_gspo_train_step_uses_the_sequence_normalised_ratio(self) -> None:
+        """Inside train_step the GSPO ratio is exp(dlogp / L), with L the non-depot actions of each sample."""
+        delta = 0.6
+        seen = _probe_train_path(_algo("gspo", env_name="op"), delta)
+        lengths = torch.clamp((seen["actions"] != 0).sum(dim=1).float(), min=1.0)
+        assert lengths.unique().numel() > 1  # OP tours differ in length, so L really varies
+        expected = torch.exp(delta / lengths)
+        torch.testing.assert_close(_sorted(seen["ratio"]), _sorted(expected), rtol=1e-4, atol=1e-5)
+        assert seen["metrics"]["avg_seq_length"] == pytest.approx(float(lengths.mean()), rel=1e-6)
+        assert seen["metrics"]["approx_kl"] == pytest.approx(-delta, abs=1e-4)
+        # samples with L > 1 get a ratio well below the PPO ratio exp(dlogp)
+        assert float(seen["ratio"].min()) < float(torch.exp(torch.tensor(delta))) - 0.1
+
+    def test_gspo_train_step_without_normalisation_uses_the_ppo_ratio(self) -> None:
+        delta = 0.6
+        seen = _probe_train_path(_algo("gspo", env_name="op", use_sequence_normalization=False), delta)
+        torch.testing.assert_close(
+            seen["ratio"], torch.full((BATCH,), float(torch.exp(torch.tensor(delta)))), rtol=1e-4, atol=1e-5
+        )
+
+    def test_dr_grpo_train_step_uses_centred_advantage_and_plain_ratio(self) -> None:
+        delta = 0.5
+        seen = _probe_train_path(_algo("dr_grpo"), delta)
+        reward = seen["reward"]
+        torch.testing.assert_close(_sorted(seen["advantage"]), _sorted(reward - reward.mean()), rtol=1e-5, atol=1e-6)
+        ratio = float(torch.exp(torch.tensor(delta)))
+        torch.testing.assert_close(seen["ratio"], torch.full((BATCH,), ratio), rtol=1e-4, atol=1e-5)
+        # clipped surrogate on the same ratio / advantage (ratio 1.65 > 1 + eps, so the clip is active)
+        adv = seen["advantage"]
+        r = seen["ratio"]
+        expected = -torch.min(r * adv, torch.clamp(r, 0.8, 1.2) * adv).mean()
+        assert seen["metrics"]["actor_loss"] == pytest.approx(float(expected), rel=1e-4, abs=1e-6)
+        assert seen["metrics"]["clip_fraction"] == pytest.approx(1.0)
+
+    def test_sapo_train_step_uses_the_soft_gate(self) -> None:
+        delta = 0.5
+        seen = _probe_train_path(_algo("sapo", tau_pos=0.5, tau_neg=2.0), delta)
+        r, adv = seen["ratio"], seen["advantage"]
+        assert bool((adv > 0).any()) and bool((adv <= 0).any())
+        tau = torch.where(adv > 0, torch.tensor(0.5), torch.tensor(2.0))
+        expected = -((4.0 / tau) * torch.sigmoid(tau * (r - 1.0)) * adv).mean()
+        assert seen["metrics"]["actor_loss"] == pytest.approx(float(expected), rel=1e-4, abs=1e-6)
+        clipped = -torch.min(r * adv, torch.clamp(r, 0.8, 1.2) * adv).mean()
+        assert abs(float(expected) - float(clipped)) > 1e-3  # the soft gate is not the PPO clip here
+
 
 class TestGDPO:
     def _out(self, comp_a: torch.Tensor, comp_b: torch.Tensor) -> dict[str, Any]:
@@ -287,6 +388,23 @@ class TestGDPO:
         loss.backward()
         grad = out["log_likelihood"].grad
         assert torch.equal(grad[2:], torch.zeros(2)) and bool((grad[:2] != 0).all())
+
+    def test_conditional_key_with_a_wrong_shape_raises(self) -> None:
+        env = get_env("tsp", num_loc=NUM_LOC, seed=0)
+        algo = GDPO(env, tiny_policy("tsp"), gdpo_objective_keys=["a"], gdpo_conditional_key="ok")
+        td = env.reset(env.generator(batch_size=[4]))
+        out = self._out(torch.tensor([1.0, 2.0, 3.0, 4.0]), torch.zeros(4))
+        out["ok"] = torch.ones(4, 2, dtype=torch.bool)
+        with pytest.raises(TrainingError, match="ok"):
+            algo.calculate_loss(td, out)
+
+    def test_missing_conditional_key_disables_the_gate(self) -> None:
+        env = get_env("tsp", num_loc=NUM_LOC, seed=0)
+        algo = GDPO(env, tiny_policy("tsp"), gdpo_objective_keys=["a"], gdpo_conditional_key="absent")
+        td = env.reset(env.generator(batch_size=[4]))
+        out = self._out(torch.tensor([1.0, 2.0, 3.0, 4.0]), torch.zeros(4))
+        algo.calculate_loss(td, out)[0].backward()
+        assert bool((out["log_likelihood"].grad != 0).all())
 
     def test_objectives_are_read_from_the_final_state(self) -> None:
         algo = _algo("gdpo")

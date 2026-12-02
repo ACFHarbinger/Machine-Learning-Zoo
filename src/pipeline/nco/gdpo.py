@@ -14,6 +14,8 @@ Interface changes:
 * An objective (or the condition) is looked up in the policy output, then in the final state ``out["td"]`` (the
   policies of :mod:`src.models.nco` return it and do not modify the reset state, which upstream read instead),
   then in the reset state. A missing objective counts as zeros, as upstream, and is reported once with a warning.
+  A missing condition disables the gate, as upstream; a condition whose shape differs from the reward raises
+  :class:`~src.exceptions.TrainingError` (upstream failed in ``expand_as``).
 * The parent baseline defaults to ``"none"``: the GDPO loss does not use a baseline.
 * ``"reward"`` is a valid objective key, and every numeric state key works (e.g. ``"tour_length"`` with a negative
   weight).
@@ -36,7 +38,7 @@ import torch
 from tensordict import TensorDictBase
 from torch import nn
 
-from ...exceptions import ConfigurationError
+from ...exceptions import ConfigurationError, TrainingError
 from .registry import register_nco_algorithm
 from .reinforce import REINFORCE
 
@@ -166,8 +168,13 @@ class GDPO(REINFORCE):
         normalized = (raw_rewards - means) / (stds + 1e-8)
         if self.conditional_key is not None:
             condition = _lookup(self.conditional_key, out, td)
-            if condition is None or condition.shape != reward.shape:
+            if condition is None:
                 condition = torch.ones_like(reward, dtype=torch.bool)
+            elif condition.shape != reward.shape:
+                raise TrainingError(
+                    f"GDPO conditional key {self.conditional_key!r} has shape {tuple(condition.shape)}, "
+                    f"expected the reward shape {tuple(reward.shape)}"
+                )
             normalized = normalized * condition.unsqueeze(-1).expand_as(normalized).float()
         aggregated = (normalized * self.weights_tensor.to(normalized.device)).sum(dim=1)
         if self.renormalize_aggregated:

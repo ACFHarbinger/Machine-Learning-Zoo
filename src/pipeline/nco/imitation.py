@@ -22,6 +22,9 @@ Interface changes:
 * An unknown ``loss_fn`` raises :class:`~src.exceptions.ConfigurationError` (upstream fell back to NLL silently).
   ``kl`` / ``reverse_kl`` / ``js`` need the expert to return ``log_probs``; without them the loss falls back to
   NLL with a warning, as upstream.
+* Inherited from upstream (kept on purpose): ``kl`` / ``reverse_kl`` / ``js`` receive the per-instance sequence
+  log-likelihood ``[B]`` of the policy and the expert's ``log_probs``; the losses sum over the last dimension, so on
+  ``[B]`` inputs they sum over the batch rather than over a per-step action distribution.
 
 Attributes:
     ImitationLearning: The algorithm (registered as ``"imitation"``).

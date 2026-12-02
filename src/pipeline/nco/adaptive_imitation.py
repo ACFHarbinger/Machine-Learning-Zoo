@@ -29,6 +29,9 @@ Interface changes:
 * ``decay_step`` is stored but unused, as upstream.
 * With multistart training the policy reward of each instance is the best of its starts, so the comparison and the
   weights stay per instance (upstream assumed one solution per instance).
+* Inherited from upstream (kept on purpose): ``kl`` / ``reverse_kl`` / ``js`` receive the per-instance sequence
+  log-likelihood ``[B]`` of the policy and the expert's ``log_probs``; the losses sum over the last dimension, so on
+  ``[B]`` inputs they sum over the batch rather than over a per-step action distribution.
 
 Attributes:
     AdaptiveImitation: The algorithm (registered as ``"adaptive_imitation"``).
