@@ -9,6 +9,7 @@ import torch
 from src.envs.routing import RoutingEnvBase, get_env
 from src.exceptions import ConfigurationError
 from src.models.nco.attention_model import AttentionModelPolicy, SymNCOPolicy
+from src.models.nco.pointer_network import PointerNetworkPolicy
 from src.pipeline.nco import evaluate_policy, get_algorithm, list_algorithms
 from src.pipeline.nco.augmentation import StateAugmentation, dihedral_8_transform
 from src.pipeline.nco.pomo import POMO
@@ -80,6 +81,14 @@ class TestAugmentation:
         dist = torch.cdist(first["locs"], first["locs"]).view(BATCH, 5, NUM_LOC + 1, NUM_LOC + 1)
         assert torch.allclose(dist, dist[:, :1].expand_as(dist), atol=1e-5)
 
+    def test_normalize_scales_locs_and_depot_together(self) -> None:
+        env = get_env("cvrp", num_loc=NUM_LOC, seed=0)
+        td = env.reset(env.generator(batch_size=[BATCH]))
+        aug = StateAugmentation(num_augment=4, augment_fn="symmetric", normalize=True, first_aug_identity=False)(td)
+        assert torch.allclose(aug["depot"], aug["locs"][:, 0], atol=1e-6)
+        assert float(aug["locs"].min()) == pytest.approx(0.0, abs=1e-6)
+        assert float(aug["locs"].max()) == pytest.approx(1.0, abs=1e-6)
+
     def test_rejects_bad_configurations(self) -> None:
         with pytest.raises(ConfigurationError):
             StateAugmentation(num_augment=9, augment_fn="dihedral8")(get_env("tsp", num_loc=4).reset(batch_size=[2]))
@@ -129,6 +138,22 @@ class TestPOMO:
         assert augmented["reward"].shape == (BATCH,)
         assert (augmented["reward"] >= plain["reward"] - 1e-5).all()
         assert torch.allclose(augmented["cost"], -augmented["reward"], atol=1e-5)
+
+    def test_augmentation_is_used_in_inference(self) -> None:
+        # Not true by construction: the best solution must sometimes come from a non-identity copy, and then improve
+        # on plain multistart.
+        env = get_env("tsp", num_loc=NUM_LOC, seed=0)
+        algo = POMO(env, _policy("tsp"), num_augment=8)
+        data = env.generator(batch_size=[32])
+        td = env.reset(data)
+        algo.policy.eval()
+        with torch.no_grad():
+            out = algo.policy(algo.augmentation(td), env, strategy="multistart_greedy", num_starts=NUM_LOC)
+        best_copy = out["reward"].view(32, 8 * NUM_LOC).argmax(-1) // NUM_LOC
+        assert (best_copy > 0).any()
+        plain = evaluate_policy(algo.policy, env, data, strategy="multistart_greedy")
+        augmented = algo.evaluate_augmented(data)
+        assert (augmented["reward"] > plain["reward"] + 1e-5).any()
 
     def test_seeded_determinism(self) -> None:
         runs = []
@@ -181,8 +206,42 @@ class TestSymNCO:
         assert out["proj_embeddings"].shape == (BATCH * 4, NUM_LOC + 1, TINY["embed_dim"])
         assert torch.equal(out["reward"], out["reward_all"].reshape(BATCH, -1).max(-1).values)
         loss, metrics = algo.calculate_loss(td, out)
-        expected = metrics["loss_ps"] + algo.beta * metrics["loss_ss"] + algo.alpha * metrics["loss_inv"]
+        # Recompute every term from the raw rollout tensors, independently of the module's loss functions.
+        r, ll = out["reward_all"].detach(), out["log_likelihood_all"].detach()
+        ps = -((r - r.mean(1, keepdim=True)) * ll).mean()
+        ss = -((r - r.mean(2, keepdim=True)) * ll).mean()
+        pe = out["proj_embeddings"].detach().reshape(BATCH, 4, -1)
+        inv = -torch.stack(
+            [torch.nn.functional.cosine_similarity(pe[:, 0], pe[:, a], dim=-1) for a in (1, 2, 3)]
+        ).mean()
+        assert float(metrics["loss_ps"]) == pytest.approx(float(ps), abs=1e-5)
+        assert float(metrics["loss_ss"]) == pytest.approx(float(ss), abs=1e-5)
+        assert float(metrics["loss_inv"]) == pytest.approx(float(inv), abs=1e-5)
+        expected = ps + algo.beta * ss + algo.alpha * inv
         assert float(loss.detach()) == pytest.approx(float(expected), abs=1e-5)
+
+    def test_reward_all_is_ordered_instance_augmentation_start(self) -> None:
+        # Instances at scales 1, 100, 1e4, 1e6: every tour of instance b costs between 0.5 and 20 times its scale, so a
+        # row that landed in the wrong instance slot is detected. Distances are invariant under the dihedral maps.
+        env = get_env("tsp", num_loc=NUM_LOC, seed=0)
+        algo = SymNCO(env, _policy("tsp", SymNCOPolicy), num_augment=4, num_starts=3, augment_fn="dihedral8")
+        data = env.generator(batch_size=[BATCH])
+        scales = torch.tensor([1.0, 1e2, 1e4, 1e6])
+        data["locs"] = data["locs"] * scales.view(BATCH, 1, 1)
+        if "depot" in data:
+            data["depot"] = data["depot"] * scales.view(BATCH, 1)
+        td = env.reset(data)
+        out = algo.rollout(td, "train")
+        ratio = -out["reward_all"] / scales.view(BATCH, 1, 1)
+        assert ((ratio > 0.5) & (ratio < 20)).all(), ratio
+        # Starts are the S distinct first nodes of each copy (repeat_interleave layout, last axis).
+        firsts = out["actions"][:, 0].view(BATCH, 4, 3)
+        assert all(len(set(row.tolist())) == 3 for row in firsts.reshape(-1, 3))
+        # Copy a of instance b: the reward of its rows equals the tour length on the original instance b.
+        acts = out["actions"].view(BATCH, 4 * 3, -1)
+        for b in range(BATCH):
+            replay = env.evaluate(data[b : b + 1].expand(12), acts[b])["cost"]
+            assert torch.allclose(replay, -out["reward_all"][b].reshape(-1), rtol=1e-4)
 
     def test_without_augmentation_only_the_start_loss_remains(self) -> None:
         env = get_env("tsp", num_loc=NUM_LOC, seed=0)
@@ -201,6 +260,8 @@ class TestSymNCO:
         data = env.generator(batch_size=[BATCH])
         res = algo.validate(data)
         assert res["valid"].all() and res["reward"].shape == (BATCH,)
+        # The best solution, re-evaluated on the original (un-augmented) instance, costs exactly -reward.
+        assert torch.allclose(res["cost"], -res["reward"], atol=1e-5)
         plain = evaluate_policy(algo.policy, env, data, strategy="multistart_greedy")
         assert (res["reward"] >= plain["reward"] - 1e-5).all()
 
@@ -211,3 +272,30 @@ class TestSymNCO:
             algo = SymNCO(env, _policy("tsp", SymNCOPolicy, seed=4), num_augment=4, augment_fn="symmetric")
             runs.append([algo.train_step(env.generator(batch_size=[BATCH]))["loss"] for _ in range(2)])
         assert runs[0] == runs[1]
+
+
+class TestLearning:
+    """Short training runs that must lower the sampled TSP8 cost (seed 0, about 1 s each)."""
+
+    def test_symnco_training_improves_the_sampled_tours(self) -> None:
+        # Probe runs (seeds 0-3, A=4, 3 x 256 instances): 5.49/5.59/5.27/5.70 -> 4.52/4.40/4.62/4.71, 12-21% lower.
+        env = get_env("tsp", num_loc=8, seed=0)
+        policy = _policy("tsp", SymNCOPolicy)
+        val = env.generator(batch_size=[64])
+        before = evaluate_policy(policy, env, val, strategy="sampling")["mean_cost"]
+        algo = SymNCO(env, policy, num_augment=4, optimizer_kwargs={"lr": 3e-3}, seed=0)
+        algo.fit(epochs=3, train_size=256, batch_size=32)
+        after = evaluate_policy(policy, env, val, strategy="sampling")["mean_cost"]
+        assert after < 0.9 * before, (before, after)
+
+    def test_pointer_network_training_improves_the_sampled_tours(self) -> None:
+        # Probe runs (seeds 0-3, POMO, 3 x 256 instances): 5.65/5.88/5.32/5.64 -> 4.74/4.71/4.85/4.57, 9-20% lower.
+        env = get_env("tsp", num_loc=8, seed=0)
+        torch.manual_seed(0)
+        policy = PointerNetworkPolicy("tsp", seed=0, embed_dim=16, hidden_dim=32)
+        val = env.generator(batch_size=[64])
+        before = evaluate_policy(policy, env, val, strategy="sampling")["mean_cost"]
+        algo = POMO(env, policy, optimizer_kwargs={"lr": 3e-3}, seed=0)
+        algo.fit(epochs=3, train_size=256, batch_size=32)
+        after = evaluate_policy(policy, env, val, strategy="sampling")["mean_cost"]
+        assert after < 0.9 * before, (before, after)

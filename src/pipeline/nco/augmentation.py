@@ -21,7 +21,9 @@ Differences from upstream:
 * ``feats`` defaults to ``("locs", "depot")``: after ``env.reset`` the depot is ``locs[:, 0]`` and also ``depot``,
   which the zoo's init embeddings read; both must move together.
 * The random transform draws from a seeded generator owned by the augmentation (upstream built a fresh
-  unseeded generator on every call).
+  unseeded generator on every call). The angles are drawn on the generator's device (CPU) and moved to the data's
+  device, so CUDA batches work.
+* ``normalize`` uses one min-max scaling (from ``locs``) for every key; upstream normalised ``locs`` only.
 
 Attributes:
     dihedral_8_transform: Transform ``k`` (0..7) of the dihedral group of the unit square.
@@ -146,7 +148,9 @@ def symmetric_augmentation(
         Augmented coordinates (same shape).
     """
     total = xy.size(0)
-    phi = torch.rand(total, device=xy.device, generator=generator) * 4 * math.pi
+    # Draw on the generator's own device (a CPU generator cannot fill a CUDA tensor), then move to the data.
+    draw_device = generator.device if generator is not None else xy.device
+    phi = torch.rand(total, device=draw_device, generator=generator).to(xy.device) * 4 * math.pi
     if first_augment:
         phi[torch.arange(0, total, num_augment, device=xy.device)] = 0.0
     shape = (total,) + (1,) * (xy.dim() - 1)
@@ -221,6 +225,8 @@ class StateAugmentation:
         """Augment a batch.
 
         One angle per row is drawn and shared by every key of the row, so ``locs`` and ``depot`` move together.
+        With ``normalize`` the min-max scaling is computed once (over the first present key, ``locs`` by default)
+        and applied to every key, so ``depot`` stays equal to ``locs[:, 0]``.
 
         Args:
             td: Instances or reset states ``[B]``.
@@ -230,6 +236,7 @@ class StateAugmentation:
         """
         td_aug = cast(TensorDictBase, batchify(td, self.num_augment))
         state = self.generator.get_state()
+        scale: tuple[torch.Tensor, torch.Tensor] | None = None
         for feat in self.feats:
             if feat not in td_aug:
                 continue
@@ -239,7 +246,10 @@ class StateAugmentation:
                 value, num_augment=self.num_augment, first_augment=self.first_aug_identity, generator=self.generator
             )
             if self.normalize:
-                aug = (aug - aug.min()) / (aug.max() - aug.min() + 1e-8)
+                if scale is None:
+                    scale = (aug.min(), aug.max())
+                lo, hi = scale
+                aug = (aug - lo) / (hi - lo + 1e-8)
             if self.first_aug_identity:
                 first = torch.arange(0, value.size(0), self.num_augment, device=value.device)
                 aug[first] = value[first]
