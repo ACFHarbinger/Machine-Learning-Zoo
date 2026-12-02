@@ -37,6 +37,7 @@ Example:
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from typing import Any, TypeVar, cast
@@ -47,6 +48,7 @@ import torch.nn.functional as F
 from tensordict import TensorDictBase
 
 from ....exceptions import ConfigurationError
+from ....exceptions import EnvironmentError as DecodeError
 
 NUMERICAL_EPSILON = 1e-8
 
@@ -510,11 +512,19 @@ def register_decoding_strategy(name: str, **defaults: Any) -> Callable[[Strategy
         defaults: Constructor defaults bound to this name (e.g. ``multistart=True``).
 
     Returns:
-        Class decorator.
+        Class decorator. Re-registering a name with a different class replaces it and emits a ``RuntimeWarning``.
     """
 
     def wrapper(cls: StrategyT) -> StrategyT:
-        DECODING_STRATEGY_REGISTRY[name.lower()] = (cls, dict(defaults))
+        key = name.lower()
+        previous = DECODING_STRATEGY_REGISTRY.get(key)
+        if previous is not None and previous[0] is not cls:
+            warnings.warn(
+                f"decoding strategy {key!r} re-registered: {previous[0].__name__} replaced by {cls.__name__}",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        DECODING_STRATEGY_REGISTRY[key] = (cls, dict(defaults))
         return cls
 
     return wrapper
@@ -706,9 +716,15 @@ class Evaluate(DecodingStrategy):
 
         Raises:
             ConfigurationError: Without actions.
+            DecodeError: When the actions run out before every episode is done.
         """
         if self.actions is None:
             raise ConfigurationError("Actions must be provided for the evaluate strategy")
+        if self.step_idx >= self.actions.size(1):
+            raise DecodeError(
+                f"teacher actions ended after {self.actions.size(1)} steps before every episode was done; "
+                "pad finished tours with the depot (0)"
+            )
         log_probs = F.log_softmax(self._process_logits(logits, mask), dim=-1)
         action = self.actions[:, self.step_idx]
         log_prob = log_probs.gather(1, action.unsqueeze(-1)).squeeze(-1)

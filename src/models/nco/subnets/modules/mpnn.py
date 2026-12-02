@@ -35,7 +35,13 @@ class MessagePassingLayer(nn.Module):
     """
 
     def __init__(
-        self, node_dim: int, edge_dim: int, hidden_dim: int = 64, aggr: str = "add", norm: str = "batch", bias: bool = True
+        self,
+        node_dim: int,
+        edge_dim: int,
+        hidden_dim: int = 64,
+        aggr: str = "add",
+        norm: str = "batch",
+        bias: bool = True,
     ) -> None:
         """Build the layer.
 
@@ -93,7 +99,13 @@ class MPNNEncoder(nn.Module):
     """
 
     def __init__(
-        self, num_layers: int, node_dim: int, edge_dim: int, hidden_dim: int = 64, aggr: str = "add", norm: str = "batch"
+        self,
+        num_layers: int,
+        node_dim: int,
+        edge_dim: int,
+        hidden_dim: int = 64,
+        aggr: str = "add",
+        norm: str = "batch",
     ) -> None:
         """Build the encoder.
 

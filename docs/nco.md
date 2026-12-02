@@ -118,7 +118,8 @@ check_policy_output(out, batch_size=B')
   - The `multistart_*` strategies default `num_starts` to `env.get_num_starts(td)` and force the first action to
     `env.select_start_nodes`.
   - `beam_search` takes `beam_width` and also returns `beam_actions [B,W,L]` and `beam_reward [B,W]`.
-- `actions=[B', L]`: teacher forcing (scores the given actions).
+- `actions=[B', L]`: teacher forcing (scores the given actions). Pad finished tours with the depot (0); actions
+  that end before every episode is done raise `DecodeError` (`src.exceptions.EnvironmentError`).
 - `start_nodes=[B']`: overrides the forced first actions.
 - `select_best`, `max_steps`, `return_td`.
 - Strategy options: `temperature`, `top_k`, `top_p`, `tanh_clipping`, and so on.
@@ -226,7 +227,9 @@ res = algo.validate(val_instances, reference_cost=ref)      # evaluate_policy wi
   1. Unwrap baseline values if present.
   2. `env.reset`, then `rollout(td, "train")` (sampling, or `multistart_sampling` when `num_starts > 1` or the
      baseline has `requires_multistart`).
-  3. `calculate_loss(td, out, env, baseline_val)`, backward, clip, step.
+  3. `calculate_loss(td, out, env, baseline_val)`, backward, clip, step. Clipping (`clip_gradients`) applies
+     `max_grad_norm` to the policy parameters and, separately, to the baseline-only parameters (the critic), so
+     the value-loss gradients never shrink the policy step. `grad_norm` is the policy's pre-clip norm.
 
   The returned metrics are `loss`, `grad_norm`, `policy_loss`, `advantage`, `baseline`, `reward`,
   `log_likelihood`, plus `entropy` and `critic_loss` when present.
@@ -275,7 +278,10 @@ res = evaluate_policy(policy, env, instances, strategy="multistart_greedy",   # 
 res["reward"], res["cost"], res["valid"], res["gap"], res["mean_gap"], res["duration"]
 ```
 
-- `cost = -reward` for every problem. For OP, `cost` is the negative prize.
+- `cost` is the problem cost from `env.evaluate(instances, actions)["cost"]` (lower is better). For TSP, CVRP and
+  OP it equals `-reward` (for OP, the negative prize). For PCTSP it is `length + remaining penalty`, which differs
+  from `-reward` because the training reward counts penalties twice. Best-of-N selection (`sampling`,
+  `multistart_*`) still ranks by the policy reward, as upstream does.
 - `gap = (cost - ref) / |ref|`: 0 means the policy matches the reference, and a positive gap means it is worse.
 - Every solution is checked with `env.check_solution` unless `check_solutions=False`.
 
@@ -292,7 +298,9 @@ res["reward"], res["cost"], res["valid"], res["gap"], res["mean_gap"], res["dura
   policy (see [Registering a model](#registering-a-model)). Add tests under `tests/unit/nco/` and a section at the
   end of this file.
 - **An algorithm.** Add a module under `src/pipeline/nco/` (see [Training](#training)).
-- **A decoding strategy.** `@register_decoding_strategy("name")` on a `DecodingStrategy` subclass.
+- **A decoding strategy.** `@register_decoding_strategy("name")` on a `DecodingStrategy` subclass. The decoding
+  and embedding registries are plain dicts; registering an existing name with a different class replaces it and
+  emits a `RuntimeWarning`.
 - **A baseline.** `@register_nco_baseline("name")` on a `Baseline` subclass (`eval(td, reward, env)`, plus
   optionally `setup`, `wrap_dataset`, `epoch_callback`, `get_learnable_parameters`, `requires_multistart`).
 
@@ -332,6 +340,17 @@ These differ at the interface level only. Each module's docstring lists its own 
     mandatory selector (`_apply_packing`)
   - the Lightning `WSTrainer` and its callbacks
   - flash-attention, MoE, MatNet/MDAM/PolyNet attention, GLOP adapters, and the cmptp/ptp/matnet embeddings
+  - `envs/common/metrics.py` (day/sample KPI aggregation of the multi-day waste simulator) and
+    `envs/common/expand_pool.py` (optional-visit flag set by the day loop for classical solvers)
+  - `envs/common/released_specs.py`: its PTP/CMPTP/CMPTPTC specs are waste-specific, and its torch-free CVRP spec
+    is covered by `CVRP_SPEC` in `src/envs/routing/cvrp.py` (the zoo env module is already torch-based, so a
+    separate lazy-import spec module adds nothing)
+  - `envs/base/batch.py` (`BatchMixin`) and the torchrl spec handling of `envs/base/ops.py` (`_make_spec`, spec
+    shape syncing): they only keep torchrl `Composite` specs in step with the batch size. `RoutingEnvBase` is plain
+    torch with no specs, so there is nothing to sync; the transition logic of `ops.py` is ported in `base.py`
+- Gradient clipping: upstream clips `policy.parameters()` only. The port clips the policy the same way and the
+  (now trained) baseline-only parameters as a separate group.
+- `evaluate_policy` reports the problem cost from `env.evaluate`, not `-reward` (they differ only for PCTSP).
 
 ## Model sections
 

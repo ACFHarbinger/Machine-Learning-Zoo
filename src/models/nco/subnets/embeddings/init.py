@@ -116,7 +116,7 @@ class RoutingInitEmbedding(nn.Module):
             feats = [f[:, 1:] for f in node_features(td, self.features, locs.size(1))]
         else:
             customers = locs
-            feats = [f[:, -locs.size(1):] for f in node_features(td, self.features, locs.size(1) + 1)]
+            feats = [f[:, -locs.size(1) :] for f in node_features(td, self.features, locs.size(1) + 1)]
         customer_emb = self.node_embed(torch.cat([customers, *feats], dim=-1))
         return torch.cat([self.depot_embed(depot).unsqueeze(1), customer_emb], dim=1)
 

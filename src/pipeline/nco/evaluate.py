@@ -1,7 +1,9 @@
 """Evaluation of an NCO policy: greedy, best-of-N sampling, multistart or beam search, with the gap to a reference.
 
-Costs are ``-reward`` (lower is better for every problem, including the prize-collecting ones whose reward is a
-profit). The gap of an instance is ``(cost - reference_cost) / |reference_cost|``: 0 when the policy matches the
+Costs come from the environment's problem-level evaluator, ``env.evaluate(instances, actions)["cost"]`` (lower is
+better for every problem). This matters for PCTSP: its RL training reward (ported unchanged from upstream) counts the
+penalties twice, so ``-reward`` is not the literature cost there. For TSP, CVRP and OP the two agree. An environment
+without ``evaluate`` falls back to ``cost = -reward``. The gap of an instance is ``(cost - reference_cost) / |reference_cost|``: 0 when the policy matches the
 reference, positive when it is worse.
 
 Attributes:
@@ -93,6 +95,29 @@ def _decode(
     return out["reward"], out["actions"]
 
 
+@torch.no_grad()
+def _cost(env: Any, instances: TensorDictBase, actions: torch.Tensor, reward: torch.Tensor) -> torch.Tensor:
+    """Problem-level cost of decoded solutions.
+
+    Args:
+        env: Environment.
+        instances: Instances ``[B]``.
+        actions: Solutions ``[B, L]``.
+        reward: Policy rewards ``[B]`` (fallback: ``cost = -reward``).
+
+    Returns:
+        Costs ``[B]`` (lower is better).
+    """
+    evaluate = getattr(env, "evaluate", None)
+    if evaluate is None:
+        return -reward
+    out = evaluate(instances, actions)
+    cost = out.get("cost") if isinstance(out, dict) else None
+    if cost is None:
+        return -reward
+    return cast(torch.Tensor, cost).reshape(-1).to(reward.device)
+
+
 def evaluate_policy(
     policy: nn.Module,
     env: Any,
@@ -119,7 +144,7 @@ def evaluate_policy(
         decode_kwargs: Extra policy options (``temperature``, ...).
 
     Returns:
-        ``reward``, ``cost`` ``[N]``, ``actions`` ``[N, L]``, ``valid`` ``[N]`` (when checked), ``mean_reward``,
+        ``reward`` (the policy's training reward), ``cost`` ``[N]`` (``env.evaluate``'s problem cost), ``actions`` ``[N, L]``, ``valid`` ``[N]`` (when checked), ``mean_reward``,
         ``mean_cost``, ``duration`` (seconds), and with ``reference_cost`` also ``gap`` ``[N]`` and ``mean_gap``.
 
     Raises:
@@ -135,6 +160,7 @@ def evaluate_policy(
     rewards: list[torch.Tensor] = []
     actions: list[torch.Tensor] = []
     valid: list[torch.Tensor] = []
+    costs: list[torch.Tensor] = []
     start = time.perf_counter()
     try:
         for batch in iterate_batches(dataset, batch_size):
@@ -142,12 +168,13 @@ def evaluate_policy(
             reward, act = _decode(policy, env, td, strategy, max(1, num_samples), **decode_kwargs)
             rewards.append(reward.detach().cpu())
             actions.append(act.detach().cpu())
+            costs.append(_cost(env, batch, act, reward).detach().cpu())
             if check_solutions:
                 valid.append(env.check_solution(batch, act).cpu())
     finally:
         policy.train(was_training)
     reward_all = torch.cat(rewards)
-    cost = -reward_all
+    cost = torch.cat(costs).to(reward_all.dtype)
     result: dict[str, Any] = {
         "reward": reward_all,
         "cost": cost,

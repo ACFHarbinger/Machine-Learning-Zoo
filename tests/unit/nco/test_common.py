@@ -11,8 +11,10 @@ import pytest
 import torch
 from src.envs.routing import get_env
 from src.exceptions import ConfigurationError
+from src.exceptions import EnvironmentError as DecodeError
 from src.models.nco import load_all, loaded_subpackages
 from src.models.nco.common import (
+    DECODING_STRATEGY_REGISTRY,
     STRATEGIES,
     CriticNetwork,
     TimeTrackingPolicy,
@@ -20,14 +22,17 @@ from src.models.nco.common import (
     check_policy_output,
     create_critic_from_actor,
     get_decoding_strategy,
+    register_decoding_strategy,
     unbatchify,
 )
 from src.models.nco.subnets.embeddings import (
+    INIT_EMBEDDING_REGISTRY,
     get_context_embedding,
     get_edge_embedding,
     get_init_embedding,
     get_state_embedding,
 )
+from src.models.nco.subnets.embeddings.registry import register_embedding
 from src.models.nco.subnets.modules import (
     ActivationFunction,
     FeedForward,
@@ -224,6 +229,29 @@ class TestDeterminismAndContract:
         env, td = _setup("tsp")
         with pytest.raises(ConfigurationError):
             tiny_policy("tsp")(td, env, actions=torch.zeros(BATCH + 1, 3, dtype=torch.long))
+
+    def test_teacher_actions_that_end_early_raise(self) -> None:
+        env, td = _setup("tsp")
+        full = tiny_policy("tsp")(td, env, strategy="greedy")["actions"]
+        with pytest.raises(DecodeError):
+            tiny_policy("tsp")(td, env, actions=full[:, :2])
+        with pytest.raises(DecodeError):
+            policy = tiny_heatmap_policy("tsp")
+            policy.common_decoding("greedy", td, env, policy.encoder(td), actions=full[:, :2])
+
+    def test_duplicate_registration_warns_and_same_class_does_not(self) -> None:
+        greedy_entry = DECODING_STRATEGY_REGISTRY["greedy"]
+        init_entry = INIT_EMBEDDING_REGISTRY["tsp"]
+        try:
+            register_decoding_strategy("greedy")(greedy_entry[0])  # same class: silent
+            register_embedding(INIT_EMBEDDING_REGISTRY, "tsp")(init_entry)
+            with pytest.warns(RuntimeWarning, match="re-registered"):
+                register_decoding_strategy("greedy")(type("OtherGreedy", (greedy_entry[0],), {}))
+            with pytest.warns(RuntimeWarning, match="re-registered"):
+                register_embedding(INIT_EMBEDDING_REGISTRY, "tsp")(type("OtherInit", (init_entry,), {}))
+        finally:
+            DECODING_STRATEGY_REGISTRY["greedy"] = greedy_entry
+            INIT_EMBEDDING_REGISTRY["tsp"] = init_entry
 
     def test_time_tracking_wrapper(self) -> None:
         env, td = _setup("tsp")

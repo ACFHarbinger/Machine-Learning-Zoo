@@ -174,7 +174,8 @@ class AutoregressivePolicy(ConstructivePolicy):
 
         Raises:
             ConfigurationError: Without an environment, or with teacher actions of the wrong batch size.
-            DecodeError: If decoding does not finish within ``max_steps``.
+            DecodeError: If decoding does not finish within ``max_steps``, or if teacher ``actions`` end before every
+                episode is done.
         """
         if env is None:
             raise ConfigurationError("AutoregressivePolicy.forward needs an environment")
@@ -208,7 +209,10 @@ class AutoregressivePolicy(ConstructivePolicy):
         step = 0
         while not bool(cast(torch.Tensor, state["done"]).all()):
             if actions is not None and step >= actions.size(1):
-                break
+                raise DecodeError(
+                    f"teacher actions ended after {actions.size(1)} steps before every episode was done; "
+                    "pad finished tours with the depot (0)"
+                )
             if step >= limit:
                 raise DecodeError(f"decoding did not finish within {limit} steps")
             logits, mask = self._step_logits(state, cache, num_starts)
@@ -229,9 +233,7 @@ class AutoregressivePolicy(ConstructivePolicy):
             step += 1
 
         actions_out = (
-            torch.stack(outputs, dim=1)
-            if outputs
-            else torch.zeros(rows, 0, dtype=torch.long, device=state.device)
+            torch.stack(outputs, dim=1) if outputs else torch.zeros(rows, 0, dtype=torch.long, device=state.device)
         )
         reward = env.get_reward(state, actions_out)
         if select_best and num_starts > 1:

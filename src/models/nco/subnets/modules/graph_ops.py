@@ -36,7 +36,9 @@ def get_distance_matrix(locs: torch.Tensor) -> torch.Tensor:
     return (locs.unsqueeze(2) - locs.unsqueeze(1)).norm(p=2, dim=-1)
 
 
-def sparsify_graph(cost_matrix: torch.Tensor, k_sparse: int, self_loop: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
+def sparsify_graph(
+    cost_matrix: torch.Tensor, k_sparse: int, self_loop: bool = False
+) -> tuple[torch.Tensor, torch.Tensor]:
     """k-nearest-neighbour edges (source ``i`` -> its ``k`` cheapest targets) of one ``[N, N]`` cost matrix.
 
     As upstream, the zero diagonal makes every node its own nearest neighbour; ``self_loop=True`` adds an
@@ -161,9 +163,7 @@ class GraphBatch:
             offsets.append(total)
             total += x.size(0)
         edge_index = torch.cat([ei + off for ei, off in zip(edge_indices, offsets, strict=True)], dim=1)
-        batch = torch.cat(
-            [torch.full((x.size(0),), b, dtype=torch.long, device=x.device) for b, x in enumerate(xs)]
-        )
+        batch = torch.cat([torch.full((x.size(0),), b, dtype=torch.long, device=x.device) for b, x in enumerate(xs)])
         return cls(torch.cat(xs, 0), edge_index, torch.cat(edge_attrs, 0), batch, len(xs))
 
 

@@ -1,6 +1,8 @@
 """Name registries of the embedding modules.
 
-Every embedding family has a dict ``name -> class`` filled by a decorator; ``get_*`` builds an instance and
+Every embedding family has a dict ``name -> class`` filled by a decorator (kept as plain dicts, like upstream's
+embedding maps, because one class is registered under several problem names and the zoo ``Registry`` is keyed by
+model classes with plugin loading; a duplicate name with a different class warns); ``get_*`` builds an instance and
 raises :class:`~src.exceptions.ConfigurationError` for an unknown name. Adding an embedding for a new problem
 means decorating its class; nothing else changes.
 
@@ -17,6 +19,7 @@ Example:
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -42,12 +45,20 @@ def register_embedding(registry: dict[str, type[nn.Module]], *names: str) -> Cal
         names: Names (lower case).
 
     Returns:
-        Class decorator.
+        Class decorator. Re-registering a name with a different class replaces it and emits a ``RuntimeWarning``.
     """
 
     def wrapper(cls: ModuleT) -> ModuleT:
         for name in names:
-            registry[name.lower()] = cls
+            key = name.lower()
+            previous = registry.get(key)
+            if previous is not None and previous is not cls:
+                warnings.warn(
+                    f"embedding {key!r} re-registered: {previous.__name__} replaced by {cls.__name__}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+            registry[key] = cls
         return cls
 
     return wrapper

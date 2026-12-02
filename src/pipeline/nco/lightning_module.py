@@ -122,8 +122,7 @@ class NCOLightningModule(pl.LightningModule):
         Args:
             optimizer: Optimizer.
         """
-        if self.algorithm.max_grad_norm > 0:
-            torch.nn.utils.clip_grad_norm_(self.algorithm.parameters(), self.algorithm.max_grad_norm)
+        self.algorithm.clip_gradients()
 
     def on_train_epoch_end(self) -> None:
         """Baseline epoch callback (the scheduler is stepped by Lightning)."""

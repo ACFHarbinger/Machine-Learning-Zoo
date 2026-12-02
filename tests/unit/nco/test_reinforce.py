@@ -222,6 +222,36 @@ class TestRollout:
         assert algo.baseline.alpha == 1.0
 
 
+def test_training_improves_the_greedy_tour() -> None:
+    env = get_env("tsp", num_loc=8, seed=0)
+    policy = tiny_policy("tsp", seed=0)
+    val = env.generator(batch_size=[128])
+    before = evaluate_policy(policy, env, val)["mean_cost"]
+    algo = REINFORCE(
+        env, policy, baseline="exponential", baseline_kwargs={"beta": 0.8}, optimizer_kwargs={"lr": 3e-3}, seed=0
+    )
+    algo.fit(epochs=3, train_size=256, batch_size=32)
+    after = evaluate_policy(policy, env, val)["mean_cost"]
+    # Seeds 0-2 give 6.4/6.1/8.2 -> 3.5/3.7/3.7 (a random TSP8 tour is ~4.2); demand a 25% cut.
+    assert after < 0.75 * before, (before, after)
+
+
+def test_gradient_clipping_keeps_the_critic_out_of_the_policy_norm() -> None:
+    steps = {}
+    for weight in (0.0, 1000.0):
+        algo = _algo("tsp", "critic", seed=3, critic_loss_weight=weight, max_grad_norm=0.01)
+        assert algo.baseline_only_parameters()
+        policy_ids = {id(p) for p in algo.policy.parameters()}
+        assert all(id(p) not in policy_ids for p in algo.baseline_only_parameters())
+        metrics = algo.train_step(algo.env.generator(batch_size=[BATCH]))
+        critic_grads = [p.grad for p in algo.baseline_only_parameters() if p.grad is not None]
+        assert float(torch.stack([g.norm() for g in critic_grads]).norm()) <= 0.01 + 1e-6
+        steps[weight] = (metrics["grad_norm"], _snapshot(algo.policy))
+    # The value loss does not reach the policy, so the policy step must not depend on its weight.
+    assert steps[0.0][0] == pytest.approx(steps[1000.0][0])
+    assert all(torch.allclose(a, b) for a, b in zip(steps[0.0][1], steps[1000.0][1], strict=True))
+
+
 class TestDeterminism:
     def test_same_seed_same_training(self) -> None:
         runs = []
@@ -299,6 +329,17 @@ class TestEvaluation:
         assert bool((best["gap"] >= -1e-5).all())  # best-of-starts never loses to the single greedy start
         assert optimality_gap(torch.tensor([2.0, 3.0]), torch.tensor([2.0, 2.0])).tolist() == [0.0, 0.5]
         assert optimality_gap(torch.tensor([-3.0]), torch.tensor([-4.0])).tolist() == [0.25]  # profit problems
+
+    def test_pctsp_cost_is_the_problem_cost_not_the_training_reward(self) -> None:
+        env = get_env("pctsp", num_loc=NUM_LOC, seed=0)
+        data = env.generator(batch_size=[BATCH])
+        res = evaluate_policy(tiny_policy("pctsp"), env, data, strategy="greedy")
+        reference = env.evaluate(data, res["actions"])["cost"]
+        assert torch.allclose(res["cost"], reference)
+        # The training reward weighs penalties twice, so -reward is not the PCTSP cost.
+        assert not torch.allclose(res["cost"], -res["reward"])
+        gap = evaluate_policy(tiny_policy("pctsp"), env, data, reference_cost=reference)
+        assert torch.allclose(gap["gap"], torch.zeros(BATCH), atol=1e-5)
 
     def test_validation_metrics(self) -> None:
         env = get_env("cvrp", num_loc=NUM_LOC, seed=0)

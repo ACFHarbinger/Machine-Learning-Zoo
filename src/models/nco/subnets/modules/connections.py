@@ -53,4 +53,10 @@ def get_connection_module(module: nn.Module, embed_dim: int, connection_type: st
     raise ConfigurationError(f"Unknown connection type: {connection_type}. Available: {CONNECTION_TYPES}")
 
 
-__all__ = ["CONNECTION_TYPES", "DynamicHyperConnection", "SkipConnection", "StaticHyperConnection", "get_connection_module"]
+__all__ = [
+    "CONNECTION_TYPES",
+    "DynamicHyperConnection",
+    "SkipConnection",
+    "StaticHyperConnection",
+    "get_connection_module",
+]

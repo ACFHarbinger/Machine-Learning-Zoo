@@ -171,9 +171,7 @@ class NonAutoregressivePolicy(nn.Module):
             state = cast(TensorDict, env.step(state)["next"])
 
         rows = state.batch_size[0]
-        actions_result = (
-            torch.stack(actions_list, dim=1) if actions_list else torch.zeros(rows, 0, dtype=torch.long)
-        )
+        actions_result = torch.stack(actions_list, dim=1) if actions_list else torch.zeros(rows, 0, dtype=torch.long)
         log_probs = torch.stack(log_probs_list, dim=1) if log_probs_list else torch.zeros(rows, 0)
         state.set("reward", env.get_reward(state, actions_result))
         log_probs, actions_result, out_td, env = strategy_obj.post_decoder_hook(state, env, log_probs, actions_result)

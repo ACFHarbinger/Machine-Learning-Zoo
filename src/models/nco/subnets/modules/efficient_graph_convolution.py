@@ -46,7 +46,9 @@ def add_remaining_self_loops(edge_index: torch.Tensor, num_nodes: int) -> torch.
     return torch.cat([edge_index[:, keep], torch.stack([loop, loop], dim=0)], dim=1)
 
 
-def gcn_norm(edge_index: torch.Tensor, num_nodes: int, add_self_loops: bool = True) -> tuple[torch.Tensor, torch.Tensor]:
+def gcn_norm(
+    edge_index: torch.Tensor, num_nodes: int, add_self_loops: bool = True
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Symmetric normalisation ``deg^-1/2[src] * deg^-1/2[dst]`` with degrees counted at the target.
 
     Args:

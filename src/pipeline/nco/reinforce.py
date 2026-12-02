@@ -87,7 +87,8 @@ class REINFORCE:
         optimizer: Optimizer over the policy and the baseline's learnable parameters.
         lr_scheduler: Optional scheduler (stepped once per epoch).
         entropy_weight: Weight of the entropy bonus.
-        max_grad_norm: Gradient clipping norm (0 disables clipping).
+        max_grad_norm: Gradient clipping norm, applied to the policy and to the baseline parameters separately
+            (0 disables clipping).
         normalize_advantage: Divide the advantage by its batch standard deviation.
         critic_loss_weight: Weight of the critic value loss (learnable baselines only).
         num_starts: Training starts per instance (None: 1, or ``env.get_num_starts`` when the baseline needs
@@ -182,6 +183,41 @@ class REINFORCE:
                 seen.add(id(p))
                 params.append(p)
         return params
+
+    def baseline_only_parameters(self) -> list[nn.Parameter]:
+        """Learnable baseline parameters that the policy does not own (the critic of ``critic``/``shared``).
+
+        Returns:
+            Parameters (empty for the non-learnable baselines).
+        """
+        policy_ids = {id(p) for p in self.policy.parameters()}
+        seen: set[int] = set()
+        params: list[nn.Parameter] = []
+        for p in self.baseline.get_learnable_parameters():
+            if id(p) not in policy_ids and id(p) not in seen and p.requires_grad:
+                seen.add(id(p))
+                params.append(p)
+        return params
+
+    def clip_gradients(self) -> torch.Tensor:
+        """Clip the policy and the baseline gradients as two separate groups.
+
+        Upstream clips only ``policy.parameters()`` (``on_before_optimizer_step``). The port also trains learnable
+        baselines; their value-loss gradients are on the raw reward scale, so they are clipped on their own and
+        never shrink the policy step.
+
+        Returns:
+            Norm of the policy gradients before clipping (the reported ``grad_norm``).
+        """
+        policy_params = [p for p in self.policy.parameters() if p.requires_grad]
+        baseline_params = self.baseline_only_parameters()
+        if self.max_grad_norm > 0:
+            grad_norm = torch.nn.utils.clip_grad_norm_(policy_params, self.max_grad_norm)
+            if baseline_params:
+                torch.nn.utils.clip_grad_norm_(baseline_params, self.max_grad_norm)
+            return grad_norm
+        grads = [p.grad.detach().norm() for p in policy_params if p.grad is not None]
+        return torch.stack(grads).norm() if grads else torch.zeros(())
 
     def setup_baseline(self, comparison_size: int = 1000, seed: int = 1234) -> None:
         """Create the rollout baseline's private comparison pool (no-op for other baselines).
@@ -309,12 +345,7 @@ class REINFORCE:
             raise TrainingError(f"non-finite REINFORCE loss {loss.item()}")
         self.optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        params = self.parameters()
-        if self.max_grad_norm > 0:
-            grad_norm = torch.nn.utils.clip_grad_norm_(params, self.max_grad_norm)
-        else:
-            grads = [p.grad.detach().norm() for p in params if p.grad is not None]
-            grad_norm = torch.stack(grads).norm() if grads else torch.zeros(())
+        grad_norm = self.clip_gradients()
         self.optimizer.step()
         result = {key: float(value) for key, value in metrics.items()}
         result["loss"] = float(loss.detach())

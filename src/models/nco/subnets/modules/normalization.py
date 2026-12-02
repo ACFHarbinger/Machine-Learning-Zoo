@@ -79,12 +79,18 @@ class Normalization(nn.Module):
         affine = norm_config.learn_affine
         if name == "instance":
             self.normalizer = nn.InstanceNorm1d(
-                embed_dim, eps=eps, affine=affine, track_running_stats=norm_config.track_stats,
+                embed_dim,
+                eps=eps,
+                affine=affine,
+                track_running_stats=norm_config.track_stats,
                 momentum=norm_config.momentum,
             )
         elif name == "batch":
             self.normalizer = nn.BatchNorm1d(
-                embed_dim, eps=eps, affine=affine, track_running_stats=norm_config.track_stats,
+                embed_dim,
+                eps=eps,
+                affine=affine,
+                track_running_stats=norm_config.track_stats,
                 momentum=norm_config.momentum,
             )
         elif name == "layer":
