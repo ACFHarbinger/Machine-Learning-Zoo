@@ -205,6 +205,10 @@ class BSplineKANLayer(nn.Module):
         adaptive_core = xs[q_idx].T  # (n_in, G'+1)
         core = grid_eps * uniform[:, k : k + new_g + 1] + (1.0 - grid_eps) * adaptive_core
         h = span.unsqueeze(1) / new_g
+        # Repeated sample values give repeated quantile knots, i.e. zero-width intervals that make the
+        # Cox-de Boor denominators vanish. Enforce a minimum knot gap so the grid is strictly increasing.
+        ramp = torch.arange(new_g + 1, dtype=x.dtype).unsqueeze(0) * (1e-3 * h)
+        core = torch.cummax(core - ramp, dim=1).values + ramp
         left = core[:, :1] - h * torch.arange(k, 0, -1, dtype=x.dtype).unsqueeze(0)
         right = core[:, -1:] + h * torch.arange(1, k + 1, dtype=x.dtype).unsqueeze(0)
         new_grid = torch.cat([left, core, right], dim=1)

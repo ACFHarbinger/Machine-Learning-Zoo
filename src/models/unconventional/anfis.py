@@ -39,7 +39,12 @@ __all__ = ["ANFIS"]
 
 @register_model("anfis")
 class ANFIS(nn.Module):
-    """First-order Takagi-Sugeno ANFIS with grid-partitioned rules (MLP-style constructor and forward)."""
+    """First-order Takagi-Sugeno ANFIS with grid-partitioned rules (MLP-style constructor and forward).
+
+    Deviation from the reference: :meth:`fit_hybrid` keeps the hybrid scheme (least-squares consequents in the
+    forward pass) but updates the premise parameters with one Adam step per epoch instead of steepest descent
+    with the paper's heuristic step-size adaptation. Adam plays the role of that adaptive step size.
+    """
 
     def __init__(
         self,

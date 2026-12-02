@@ -106,3 +106,15 @@ def test_forward_conventions_registry_and_determinism() -> None:
     assert emb(x).shape == (8, 6)
     reg = a.regularization_loss(x)
     assert reg.dim() == 0 and torch.isfinite(reg)
+
+
+def test_quantile_grid_on_repeated_values_stays_finite() -> None:
+    """A data-adaptive grid (grid_eps=0) on data with many ties must not produce zero-width intervals."""
+    torch.manual_seed(0)
+    model = BSplineKAN(1, [], 1)
+    x = torch.tensor([[0.0], [0.0], [0.0], [0.0], [1.0]]).repeat(4, 1)
+    model.update_grid(x, grid_eps=0.0)
+    grid = model.head.grid
+    assert bool((grid[:, 1:] > grid[:, :-1]).all())
+    out = model(x)
+    assert bool(torch.isfinite(out).all())

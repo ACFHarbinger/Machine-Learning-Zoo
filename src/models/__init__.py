@@ -13,6 +13,7 @@ from .recurrent import *  # noqa: F403
 from .registry import MODEL_REGISTRY, get_model, register_model
 from .spiking import *  # noqa: F403
 from .time_series import TimeSeriesBackbone
+from .unconventional import *  # noqa: F403
 
 __all__ = [
     "MODEL_REGISTRY",

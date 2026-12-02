@@ -394,7 +394,7 @@ class SymbolicRegressor:
 
     # ---------------------------------------------------------------- genetic operators
     def _random_subtree(self, program: Program, rng: np.random.Generator) -> tuple[int, int]:
-        """Pick a subtree ``[start, end)``; internal nodes are chosen with probability 0.9 (Koza)."""
+        """Pick a subtree ``[start, end)``; internal nodes are chosen with probability 0.9 (tree-GP convention)."""
         is_func = program.codes >= 0
         if is_func.any() and rng.random() < 0.9:
             candidates = np.flatnonzero(is_func)
@@ -471,7 +471,7 @@ class SymbolicRegressor:
             child = self.point_mutation(parent, rng)
         else:
             return parent.copy()
-        # Depth limit (Koza): an offspring that is too deep is replaced by its parent.
+        # Depth limit (standard tree-GP practice): an offspring that is too deep is replaced by its parent.
         return child if child.depth() <= self.max_depth else parent.copy()
 
     def _tournament(self, population: list[Program], rng: np.random.Generator) -> Program:
