@@ -13,6 +13,11 @@ the shared loop of :class:`~src.models.nco.common.autoregressive.policy.Autoregr
 decoding cache (a dict, re-indexed by beam search). The input of a step is the embedding of the node chosen at the
 previous step (``td["current_node"]``), or ``decoder_in_0`` at the first step, as upstream.
 
+Multistart (new: upstream had no forced-start path): the shared loop still calls the decoder at step 0, so the LSTM
+reads ``decoder_in_0`` and the log-probability of the forced start node under those logits enters the likelihood
+(``decoder_in_0`` keeps receiving gradient). The sampled choice is replaced by the start node, whose embedding is then
+the LSTM input of step 1.
+
 Attributes:
     PointerAttention: Additive attention ``v^T tanh(W_q q + W_r r)``.
     PointerNetworkDecoder: The step decoder.

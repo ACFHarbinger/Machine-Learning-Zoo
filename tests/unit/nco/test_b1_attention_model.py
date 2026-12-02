@@ -111,6 +111,26 @@ def test_glimpse_logits_mask_blocked_nodes_and_clip() -> None:
     assert (finite.abs() <= 3.0).all()
 
 
+def test_glimpse_logits_average_the_heads_before_clipping() -> None:
+    """Hand-computed reference: per-head glimpse, per-head compatibility, mean over heads, then C*tanh."""
+    torch.manual_seed(1)
+    batch, heads, nodes, key = 2, 4, 5, 3
+    query = torch.randn(batch, 1, heads * key) * 3.0
+    g_key, g_val, l_key = (torch.randn(batch, heads, nodes, key) * 3.0 for _ in range(3))
+    expected_raw = torch.zeros(batch, 1, nodes)
+    for h in range(heads):
+        q = query[:, :, h * key : (h + 1) * key]  # [B, 1, K]
+        attn = torch.softmax(q @ g_key[:, h].transpose(-2, -1) / key**0.5, dim=-1)  # [B, 1, N]
+        glimpse = attn @ g_val[:, h]  # [B, 1, K]
+        expected_raw += glimpse @ l_key[:, h].transpose(-2, -1) / key**0.5 / heads
+    for clip in (0.0, 2.0):
+        logits = one_to_many_logits(query, g_key, g_val, l_key, None, n_heads=heads, tanh_clipping=clip)
+        expected = torch.tanh(expected_raw) * clip if clip > 0 else expected_raw
+        assert torch.allclose(logits, expected, atol=1e-5)
+    # The sum over heads would differ by a factor H before the tanh.
+    assert not torch.allclose(expected_raw * heads, expected_raw, atol=1e-3)
+
+
 @pytest.mark.parametrize("env_name", ["tsp", "pdp", "spctsp"])
 def test_reinforce_training_steps(env_name: str) -> None:
     env, policy, _ = _setup(env_name)

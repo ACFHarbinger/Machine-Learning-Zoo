@@ -5,7 +5,8 @@ Importing the package registers ``"nco_attention_model"`` and ``"nco_symnco"`` w
 pdp/spctsp embeddings (:mod:`src.models.nco.subnets.embeddings.pdp_spctsp`).
 
 Not ported (see docs/nco.md): the legacy ``AttentionModel`` wrapper (checkpoint key remapping, legacy problem-state
-decoding, component factory, ``sample_many``), ``DecodingMixin``, ``DeepDecoderPolicy`` (needs the deep GAT decoder)
+decoding, component factory, ``sample_many``), ``DecodingMixin``, ``DeepDecoderPolicy`` (deferred, not out of scope: it is an ``AttentionModelPolicy`` whose decoder is upstream's
+``subnets/decoders/gat.DeepGATDecoder``, which the zoo does not have yet; port it with that decoder)
 and the execution-trace instrumentation (``trace.py``).
 
 Attributes:

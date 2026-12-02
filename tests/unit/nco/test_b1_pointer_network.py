@@ -91,6 +91,32 @@ def test_first_step_uses_the_learned_input_then_the_previous_node() -> None:
     assert torch.allclose(cache["h"], expected)
 
 
+def test_multistart_reads_the_learned_input_and_then_the_start_node() -> None:
+    env, policy, inst = _setup()
+    td = env.reset(inst)
+    starts = env.get_num_starts(td)
+    out = policy(td, env, strategy="multistart_sampling")
+    first = out["actions"][:, 0]
+    assert torch.equal(first, env.select_start_nodes(td, starts).to(first.device))
+    # The step-0 logits come from decoder_in_0, and the forced start's log-prob is part of the likelihood.
+    out["log_likelihood"].sum().backward()
+    grad = policy.decoder.decoder_in_0.grad
+    assert grad is not None and grad.abs().sum() > 0
+    # Step 1 reads the start node's embedding: replaying step 0 by hand reproduces the LSTM state.
+    state = batchify(td, starts)
+    hidden = policy.encode(td)
+    state, _, cache = policy.decoder.pre_decoder_hook(state, env, hidden, starts)
+    policy.decoder(state, cache)
+    state["action"] = first
+    state = env.step(state)["next"]
+    assert torch.equal(state["current_node"].reshape(-1), first)
+    h1, c1 = cache["h"].clone(), cache["c"].clone()
+    start_emb = cache["embedded"][torch.arange(first.numel()), first]
+    expected = policy.decoder.lstm(start_emb, (h1, c1))[0]
+    policy.decoder(state, cache)
+    assert torch.allclose(cache["h"], expected, atol=1e-6)
+
+
 def test_pointer_attention_clips_logits() -> None:
     torch.manual_seed(0)
     att = PointerAttention(8, use_tanh=True, C=2.0)
