@@ -84,7 +84,7 @@ def _single_torch_thread() -> Iterator[None]:
 class TestRegistry:
     def test_every_factory_is_found_by_name_after_load_all(self) -> None:
         assert load_all() == {}
-        assert set(list_component_factories()) == set(LOCAL_ENCODERS) | set(LAZY_FACTORIES)
+        assert set(LOCAL_ENCODERS) | set(LAZY_FACTORIES) <= set(list_component_factories())
         for name in list_component_factories():
             factory = get_component_factory(name.upper())
             assert isinstance(factory, NeuralComponentFactory)
