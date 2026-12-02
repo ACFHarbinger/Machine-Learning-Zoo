@@ -21,7 +21,9 @@ Keys are scaled by ``d_k^-1/2``. The optional rotary position (``use_rotary``, t
 factor, the xPos-style relative rotation whose length decay is carried by ``gamma``) rotates query/key pairs by
 absolute position, so ``q_n . k_m`` depends only on ``n - m``. The retention-score normalisations of Section 2.2
 (``D`` row-normalisation and ``max(|sum R|, 1)``) only rescale each head row and are cancelled by the per-head
-GroupNorm, so they are not applied here; every form therefore returns exactly the same raw retention.
+GroupNorm (up to its ``eps``), so they are not applied here; every form therefore returns exactly the same raw
+retention. The normalisations also guard against overflow at very long lengths; with ``gamma_h < 1`` the raw
+scores stay bounded by ``1 / (1 - gamma_h)`` times the largest ``|q . k|``, so this is a minor deviation.
 """
 
 from __future__ import annotations
@@ -220,14 +222,22 @@ class MultiScaleRetention(nn.Module):
     def _project(
         self, x: torch.Tensor, offset: int | torch.Tensor = 0
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Project ``x (B, L, d)`` to ``q, k (B, H, L, d_k)`` and ``v (B, H, L, d_v)``."""
+        """Project ``x (B, L, d)`` to ``q, k (B, H, L, d_k)`` and ``v (B, H, L, d_v)``.
+
+        ``offset`` is the absolute position of the first token: an int shared by the batch, or a ``(B,)`` tensor
+        giving each row its own position (used by :meth:`step` so rows may be at different steps).
+        """
         bsz, length, _ = x.shape
         q = self.q_proj(x).view(bsz, length, self.num_heads, self.head_k).transpose(1, 2)
         k = self.k_proj(x).view(bsz, length, self.num_heads, self.head_k).transpose(1, 2) * self.head_k**-0.5
         v = self.v_proj(x).view(bsz, length, self.num_heads, self.head_v).transpose(1, 2)
         if self.use_rotary:
-            pos = torch.arange(length, device=x.device, dtype=x.dtype) + offset
-            phase = pos[:, None] * self.angle.to(x.dtype)[None, :]  # (L, d_k)
+            pos = torch.arange(length, device=x.device, dtype=x.dtype)
+            if isinstance(offset, torch.Tensor) and offset.dim() > 0:
+                pos = pos[None, :] + offset.to(x.dtype)[:, None]  # (B, L)
+                phase = pos[:, None, :, None] * self.angle.to(x.dtype)  # (B, 1, L, d_k)
+            else:
+                phase = (pos + offset)[:, None] * self.angle.to(x.dtype)[None, :]  # (L, d_k)
             sin, cos = torch.sin(phase), torch.cos(phase)
             q = q * cos + _rotate_every_two(q) * sin
             k = k * cos + _rotate_every_two(k) * sin
@@ -261,10 +271,13 @@ class MultiScaleRetention(nn.Module):
         return s, torch.zeros(batch, device=device, dtype=torch.long)
 
     def step(self, x_t: torch.Tensor, state: State) -> tuple[torch.Tensor, State]:
-        """Advance one token: ``x_t (B, d)`` -> ``(y_t (B, d), new_state)``."""
+        """Advance one token: ``x_t (B, d)`` -> ``(y_t (B, d), new_state)``.
+
+        The rotary phase uses each row's own position from the state, so batch rows need not be in step.
+        """
         s, pos = state
         x = x_t.unsqueeze(1)
-        q, k, v = self._project(x, offset=pos[0])
+        q, k, v = self._project(x, offset=pos)
         o, s = retention_recurrent(q, k, v, self.gamma, s)
         return self._finish(o, x).squeeze(1), (s, pos + 1)
 

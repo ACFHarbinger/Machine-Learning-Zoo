@@ -16,6 +16,10 @@ Pieces (each usable alone):
 * :class:`LinearSpline` -- piecewise-linear interpolation of the knots.
 * :class:`HermiteCubicSpline` -- cubic Hermite interpolation whose knot derivatives are backward differences
   (C^1, interpolates the knots exactly, and causal: the piece on ``[t_i, t_{i+1}]`` uses only ``x_{i-1..i+1}``).
+  Note: the 2020 paper uses a natural cubic spline (C^2, but non-causal: every piece depends on all knots). The
+  backward-difference Hermite spline is the causal alternative recommended by later Neural CDE work ("Neural
+  Controlled Differential Equations for Online Prediction Tasks", 2021, arXiv:2106.11028); it is the default here
+  because it allows online use. A natural cubic spline is not implemented.
 * :class:`RK4Solver` -- classical fixed-step 4th-order Runge-Kutta with per-sample start/end times.
 * :class:`CDEVectorField` -- the MLP ``f_theta``.
 

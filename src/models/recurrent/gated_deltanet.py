@@ -464,8 +464,13 @@ def causal_linear_attention_quadratic(
 class CausalLinearAttention(nn.Module):
     """Multi-head ``elu + 1`` causal linear attention ``(B, L, d) -> (B, L, d)`` with a recurrent ``step``.
 
-    The projections, optional short convolution and output projection mirror :class:`GatedDeltaNetLayer` so the
-    two differ only in the memory update (additive vs gated delta rule), which makes it a fair baseline.
+    This is the plain baseline of the 2020 paper, not an ablation of :class:`GatedDeltaNetLayer`. It shares the
+    block layout (pre-RMSNorm, SwiGLU MLP), the ``q/k/v`` linear projections, an optional short causal convolution
+    and an output projection, but it differs in more than the memory update: the convolution has no SiLU, ``q`` and
+    ``k`` go through the ``elu + 1`` feature map instead of L2 normalisation, there is no decay ``alpha``, no
+    per-head RMSNorm, no swish output gate, and the value width is ``d_model`` rather than ``expand_v * d_model``.
+    In a review ablation (same Gated DeltaNet architecture with the delta rule replaced by an additive
+    ``beta k v^T`` memory) the delta rule still accounted for most of the associative-recall gap.
     """
 
     def __init__(self, d_model: int, num_heads: int = 4, conv_size: int = 0, eps: float = 1e-6) -> None:

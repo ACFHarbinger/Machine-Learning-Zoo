@@ -89,6 +89,28 @@ class TestMultiScaleRetention:
             steps.append(y)
         assert torch.allclose(torch.stack(steps, 1), par, atol=TOL)
 
+    def test_step_handles_rows_at_different_positions(self):
+        # Row 0 streams 3 extra tokens first; afterwards both rows must still match their own parallel outputs.
+        torch.manual_seed(0)
+        msr = MultiScaleRetention(16, num_heads=4).double()
+        x = torch.randn(2, 8, 16, dtype=torch.float64)
+        ref0 = msr(x[:1], mode="parallel")[0]
+        ref1 = msr(x[1:, :5], mode="parallel")[0]
+        s0, p0 = msr.init_state(1)
+        for t in range(3):
+            _, (s0, p0) = msr.step(x[:1, t], (s0, p0))
+        s1, p1 = msr.init_state(1)
+        state = (torch.cat([s0, s1]), torch.cat([p0, p1]))
+        assert state[1].tolist() == [3, 0]
+        outs = []
+        for t in range(5):
+            x_t = torch.stack([x[0, 3 + t], x[1, t]])
+            y, state = msr.step(x_t, state)
+            outs.append(y)
+        out = torch.stack(outs, 1)
+        assert torch.allclose(out[0], ref0[3:], atol=TOL)
+        assert torch.allclose(out[1], ref1, atol=TOL)
+
     def test_rotation_is_relative(self):
         # q_n . k_m after rotation depends only on n - m: shifting the whole sequence leaves scores unchanged.
         torch.manual_seed(0)
