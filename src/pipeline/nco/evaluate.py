@@ -96,26 +96,31 @@ def _decode(
 
 
 @torch.no_grad()
-def _cost(env: Any, instances: TensorDictBase, actions: torch.Tensor, reward: torch.Tensor) -> torch.Tensor:
-    """Problem-level cost of decoded solutions.
+def _cost_and_validity(
+    env: Any, instances: TensorDictBase, actions: torch.Tensor, reward: torch.Tensor, check: bool
+) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """Problem-level cost (and validity) of decoded solutions from one ``env.evaluate`` replay.
 
     Args:
         env: Environment.
         instances: Instances ``[B]``.
         actions: Solutions ``[B, L]``.
         reward: Policy rewards ``[B]`` (fallback: ``cost = -reward``).
+        check: Also return the validity flags.
 
     Returns:
-        Costs ``[B]`` (lower is better).
+        ``(cost [B], valid [B] or None)``; lower cost is better.
     """
     evaluate = getattr(env, "evaluate", None)
-    if evaluate is None:
-        return -reward
-    out = evaluate(instances, actions)
+    out = evaluate(instances, actions) if evaluate is not None else None
     cost = out.get("cost") if isinstance(out, dict) else None
-    if cost is None:
-        return -reward
-    return cast(torch.Tensor, cost).reshape(-1).to(reward.device)
+    cost = -reward if cost is None else cast(torch.Tensor, cost).reshape(-1).to(reward.device)
+    if not check:
+        return cost, None
+    valid = out.get("valid") if isinstance(out, dict) else None
+    if valid is None:
+        valid = env.check_solution(instances, actions)
+    return cost, cast(torch.Tensor, valid).reshape(-1)
 
 
 def evaluate_policy(
@@ -140,7 +145,7 @@ def evaluate_policy(
         num_samples: Samples per instance or beam width.
         batch_size: Instances per decoding batch.
         reference_cost: Reference costs ``[N]`` (e.g. from an exact solver) for the gap.
-        check_solutions: Verify every solution with ``env.check_solution``.
+        check_solutions: Report validity (``env.evaluate``'s ``valid``, i.e. ``env.check_solution``).
         decode_kwargs: Extra policy options (``temperature``, ...).
 
     Returns:
@@ -168,9 +173,10 @@ def evaluate_policy(
             reward, act = _decode(policy, env, td, strategy, max(1, num_samples), **decode_kwargs)
             rewards.append(reward.detach().cpu())
             actions.append(act.detach().cpu())
-            costs.append(_cost(env, batch, act, reward).detach().cpu())
-            if check_solutions:
-                valid.append(env.check_solution(batch, act).cpu())
+            cost_batch, valid_batch = _cost_and_validity(env, batch, act, reward, check_solutions)
+            costs.append(cost_batch.detach().cpu())
+            if valid_batch is not None:
+                valid.append(valid_batch.cpu())
     finally:
         policy.train(was_training)
     reward_all = torch.cat(rewards)
