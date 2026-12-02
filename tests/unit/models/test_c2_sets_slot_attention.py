@@ -78,6 +78,8 @@ def test_padding_under_mask_is_ignored() -> None:
     init = sa.sample_slots(1, generator=torch.Generator().manual_seed(0))
     with torch.no_grad():
         assert torch.allclose(sa(real, slots_init=init), sa(padded, mask, slots_init=init), atol=1e-5)
+        empty = torch.zeros(1, 10, dtype=torch.bool)
+        assert bool(torch.isfinite(sa(padded, empty, slots_init=init)).all())
 
 
 def test_seeded_determinism() -> None:

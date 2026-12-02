@@ -10,7 +10,9 @@ Building blocks (all permutation-equivariant except the pooling ``PMA``, which i
 
 ``SetTransformer`` stacks an encoder of ISABs (or SABs), a ``PMA`` decoder, optional SABs on the
 ``k`` pooled vectors and a final linear layer. Attention reuses ``nn.MultiheadAttention``; padded
-elements are excluded through its ``key_padding_mask``.
+elements are excluded through its ``key_padding_mask``. As in the reference code, the queries are
+always projected (``H = LN(fc_q(X) + Multihead(...))``). One difference: ``nn.MultiheadAttention``
+scales logits by ``sqrt(dim / num_heads)`` (per head), while the reference code divides by ``sqrt(dim)``.
 
 Reference:
     Set Transformer: A Framework for Attention-based Permutation-Invariant Neural Networks, 2019,
@@ -61,7 +63,7 @@ class MAB(nn.Module):
         if dim % num_heads != 0:
             raise ConfigurationError(f"MAB width {dim} must be divisible by num_heads={num_heads}.")
         self.dim = dim
-        self.q_in: nn.Module = nn.Linear(dim_q, dim) if dim_q != dim else nn.Identity()
+        self.q_in = nn.Linear(dim_q, dim)
         self.attn = nn.MultiheadAttention(dim, num_heads, kdim=dim_kv, vdim=dim_kv, batch_first=True)
         self.ln0: nn.Module = nn.LayerNorm(dim) if layer_norm else nn.Identity()
         self.ln1: nn.Module = nn.LayerNorm(dim) if layer_norm else nn.Identity()

@@ -13,7 +13,10 @@ and node permutations::
 Here the graph is given as a dense ``(B, N, N)`` adjacency whose entries weight the messages (zero
 means no edge; the diagonal is ignored). ``C`` is ``1 / deg(i)`` for ``coords_agg="mean"`` (the
 reference default) or ``1`` for ``"sum"``. Options follow the reference code: edge attention
-``e_ij = sigmoid(phi_inf(m_ij))``, ``tanh`` on the coordinate weights and difference normalisation.
+``e_ij = sigmoid(phi_inf(m_ij))``, ``tanh`` on the coordinate weights and difference normalisation
+(the norm is detached, as in the reference). As in the reference's masked QM9 model, the edge weight
+multiplies both the message and the coordinate update; with a binary adjacency this is a plain edge
+mask, with real-valued weights the weight enters the coordinate update twice.
 
 Reference:
     E(n) Equivariant Graph Neural Networks, 2021, arXiv:2102.09844 (ICML 2021).
@@ -131,7 +134,7 @@ class EGCL(nn.Module):
         m = m * w
 
         if self.normalize:
-            diff = diff / (radial.sqrt() + self.eps)
+            diff = diff / (radial.sqrt().detach() + self.eps)
         phi_x = self.coord_mlp(m)
         if self.tanh:
             phi_x = torch.tanh(phi_x) * self.coords_range
@@ -210,8 +213,8 @@ class EGNN(BaseModel):
             h: Node features ``(B, N, in_node_dim)`` (E(n)-invariant).
             x: Coordinates ``(B, N, n)``.
             adj: Dense edge weights ``(B, N, N)``.
-            mask: Optional boolean node mask ``(B, N)``; padded nodes get no edges and keep their input
-                coordinates.
+            mask: Optional boolean node mask ``(B, N)``; padded nodes get no edges, keep their input
+                coordinates and get zero ``h_out``, so a sum over nodes is a valid masked readout.
             edge_attr: Optional edge attributes ``(B, N, N, edge_dim)``.
             return_embedding: Return hidden features instead of the output embedding. Defaults to
                 ``output_type == "embedding"``.
@@ -227,4 +230,6 @@ class EGNN(BaseModel):
             z, x = layer(z, x, adj, edge_attr)
         should_embed = return_embedding if return_embedding is not None else self.output_type == "embedding"
         out = z if should_embed else self.embedding_out(z)
+        if mask is not None:
+            out = out * mask.to(out.dtype).unsqueeze(-1)
         return cast(torch.Tensor, out), x

@@ -102,6 +102,8 @@ def test_permutation_equivariance_and_node_mask() -> None:
         mask = torch.tensor([[True] * 6 + [False] * 3])
         h2, x2 = model(pad_h, pad_x, pad_adj, mask)
         assert torch.allclose(h2[:, :6], h0, atol=1e-8) and torch.allclose(x2[:, :6], x0, atol=1e-8)
+        assert torch.equal(h2[:, 6:], torch.zeros_like(h2[:, 6:])) and torch.equal(x2[:, 6:], pad_x[:, 6:])
+        assert torch.allclose(h2.sum(1), h0.sum(1), atol=1e-8)
 
 
 def test_seeded_determinism() -> None:

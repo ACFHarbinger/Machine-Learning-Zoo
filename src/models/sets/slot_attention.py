@@ -138,7 +138,7 @@ class SlotAttention(BaseModel):
             attn = logits.softmax(dim=-1) + self.eps
             if valid is not None:
                 attn = attn * valid
-            weights = attn / attn.sum(dim=1, keepdim=True)
+            weights = attn / attn.sum(dim=1, keepdim=True).clamp_min(self.eps)
             updates = torch.einsum("bnk,bnd->bkd", weights, v)
             slots = self.gru(updates.reshape(-1, self.slot_dim), slots_prev.reshape(-1, self.slot_dim))
             slots = slots.reshape(b, -1, self.slot_dim)
