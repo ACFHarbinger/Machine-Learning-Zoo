@@ -126,6 +126,36 @@ class TestRegistry:
         assert COMPONENT_FACTORY_REGISTRY["gat"] is original
 
 
+class NumHeadsEncoder(nn.Module):
+    """Stand-in for an encoder that names its sizes ``num_heads`` / ``num_layers`` (as the MDAM encoder)."""
+
+    def __init__(self, num_heads: int = 8, embed_dim: int = 128, num_layers: int = 3) -> None:
+        super().__init__()
+        self.num_heads, self.embed_dim, self.num_layers = num_heads, embed_dim, num_layers
+
+
+class TestKeywords:
+    def test_unknown_keyword_is_an_error_not_dropped(self) -> None:
+        with pytest.raises(ConfigurationError, match="n_sublayer"):
+            create_encoder("tgc", n_heads=2, embed_dim=EMBED_DIM, n_layers=1, n_sublayer=5, feed_forward_hidden=32)
+        # MLP has a **kwargs sink (as upstream): the stray keyword is named in a warning.
+        with pytest.warns(UserWarning, match="no_such_option"):
+            create_encoder("mlp", **AM_ENCODER_KWARGS, no_such_option=1)
+
+    def test_generic_aggregation_warns_when_it_is_not_forwarded(self) -> None:
+        with pytest.warns(UserWarning, match="aggregate="):
+            enc = create_encoder("gac", n_heads=2, embed_dim=EMBED_DIM, n_layers=1, aggregation="max")
+        assert isinstance(enc, GraphAttConvEncoder) and enc.aggregate == "sum"
+        enc = create_encoder("gac", n_heads=2, embed_dim=EMBED_DIM, n_layers=1, aggregation="max", aggregate="max")
+        assert isinstance(enc, GraphAttConvEncoder) and enc.aggregate == "max"
+
+    def test_head_and_layer_counts_reach_num_heads_and_num_layers(self) -> None:
+        target = f"{NumHeadsEncoder.__module__}:{NumHeadsEncoder.__qualname__}"
+        enc = MDAMComponentFactory(encoder_target=target).create_encoder(**AM_ENCODER_KWARGS)
+        assert isinstance(enc, NumHeadsEncoder)
+        assert (enc.num_heads, enc.num_layers, enc.embed_dim) == (2, 2, EMBED_DIM)
+
+
 class TestLazyTargets:
     @pytest.mark.parametrize("name", list(LAZY_FACTORIES))
     def test_missing_encoder_package_is_reported(self, name: str) -> None:
@@ -136,7 +166,8 @@ class TestLazyTargets:
     def test_lazy_encoder_is_imported_by_name_with_the_expert_settings(self) -> None:
         target = f"{GraphAttentionEncoder.__module__}:{GraphAttentionEncoder.__qualname__}"
         factory = get_component_factory("moe", num_experts=8, k=3, encoder_target=target)
-        encoder = factory.create_encoder(n_heads=2, embed_dim=EMBED_DIM, n_layers=1)
+        with pytest.warns(UserWarning, match="num_experts"):  # GAT takes the expert settings through **kwargs
+            encoder = factory.create_encoder(n_heads=2, embed_dim=EMBED_DIM, n_layers=1)
         assert isinstance(encoder, GraphAttentionEncoder)
         assert encoder.kwargs["num_experts"] == 8 and encoder.kwargs["k"] == 3
 
@@ -144,6 +175,9 @@ class TestLazyTargets:
         assert {"attention", "pointer", "mdam", "polynet", "aco"} <= set(KNOWN_DECODER_TYPES)
         with pytest.raises(ConfigurationError):
             create_decoder_by_type("no_such_decoder")
+        for name in ("deep", "gat", "graph_attention"):  # upstream names with no zoo class yet
+            with pytest.raises(ConfigurationError, match="register_decoder_target"):
+                create_decoder_by_type(name)
         register_decoder_target("b8_missing", "src.models.nco.no_such_package:Decoder")
         register_decoder_target("b8_tiny_pointer", TinyPointerDecoder)
         try:

@@ -13,6 +13,8 @@ Differences from upstream (interface only):
   The port converts both forms to the adjacency and masks its complement, which is the dense upstream behaviour
   for a negative adjacency. The initial edge embedding indexes the same ``{0, 1}`` "absent edge" value as upstream.
 * The sparse-to-dense conversion is vectorised (upstream looped over the batch).
+* An edge list is recognised by its integer dtype as well as its ``[B, 2, E]`` shape (upstream used the shape
+  alone); bool and float tensors are always dense adjacencies, so a two-node bool adjacency is not misread.
 
 Attributes:
     GraphConvolutionEncoder: ``x [B, N, H]``, ``edges`` -> node features ``[B, N, H]``.
@@ -98,13 +100,17 @@ class GraphConvolutionEncoder(nn.Module):
 
         Args:
             x: Node features ``[B, N, H]``.
-            edges: Adjacency, True/1 = edge: dense ``[B, N, N]`` or a sparse edge list ``[B, 2, E]``.
+            edges: Adjacency, True/1 = edge: dense ``[B, N, N]`` (bool, float or integer) or a sparse integer edge
+                list ``[B, 2, E]``. An integer ``[B, 2, E]`` tensor is read as an edge list unless it is ``[B, N, N]``
+                with ``N != 2``; pass a bool adjacency for a dense two-node graph.
 
         Returns:
             ``[B, N, H]``.
         """
         num_nodes = x.size(1)
-        if edges.dim() == 3 and edges.size(1) == 2 and num_nodes != 2:
+        integer = not edges.dtype.is_floating_point and edges.dtype is not torch.bool
+        dense_shape = edges.shape[1:] == (num_nodes, num_nodes)
+        if integer and edges.dim() == 3 and edges.size(1) == 2 and not (dense_shape and num_nodes != 2):
             adj = edge_index_to_adjacency(edges, num_nodes)
         else:
             adj = edges.bool()

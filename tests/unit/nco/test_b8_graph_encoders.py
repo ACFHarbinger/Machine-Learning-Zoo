@@ -246,6 +246,29 @@ class TestGraphStructure:
         x = torch.randn(3, 7, EMBED_DIM)
         assert torch.allclose(enc(x, adj), enc(x, adjacency_to_edge_index(adj)), atol=1e-6)
 
+    def test_gcn_two_node_graphs_are_read_by_dtype(self) -> None:
+        torch.manual_seed(0)
+        enc = GraphConvolutionEncoder(n_layers=1, feed_forward_hidden=EMBED_DIM)
+        x = torch.randn(3, 2, EMBED_DIM)
+        dense = torch.tensor([[False, True], [False, False]]).expand(3, 2, 2)  # only 0 -> 1
+        sparse = adjacency_to_edge_index(dense)  # [3, 2, 1] long
+        assert torch.allclose(enc(x, dense), enc(x, sparse), atol=1e-6)
+        # An integer [B, 2, 2] tensor is an edge list (here 0 -> 1 twice), a bool one a dense adjacency.
+        pairs = torch.tensor([[0, 0], [1, 1]]).expand(3, 2, 2)
+        assert torch.allclose(enc(x, pairs), enc(x, dense), atol=1e-6)
+        assert not torch.allclose(enc(x, dense), enc(x, dense.transpose(1, 2)), atol=1e-6)
+
+    def test_adapter_depot_hub_follows_the_state(self) -> None:
+        _, td = _reset("tsp")
+        hub = GraphEncoderAdapter("tsp", "gat", embed_dim=EMBED_DIM, k_neighbors=2, n_heads=2, n_layers=1)
+        plain = GraphEncoderAdapter(
+            "tsp", "gat", embed_dim=EMBED_DIM, k_neighbors=2, n_heads=2, n_layers=1, add_depot=False
+        )
+        locs = cast(torch.Tensor, td["locs"])
+        assert torch.equal(hub.adjacency(td), knn_adjacency(locs, 2, add_depot=True))
+        assert torch.equal(plain.adjacency(td), knn_adjacency(locs, 2, add_depot=False))
+        assert int(plain.adjacency(td).sum(-1).max()) == 2  # no hub row
+
 
 class TestConfiguration:
     @pytest.mark.parametrize("cls", [GraphAttConvEncoder, TransGraphConvEncoder])

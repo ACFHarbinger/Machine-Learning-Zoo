@@ -25,6 +25,7 @@ from .adapter import GraphEncoderAdapter
 from .attention import AttentionComponentFactory
 from .base import (
     DECODER_TARGETS,
+    GENERIC_KEYWORDS,
     KNOWN_DECODER_TYPES,
     NeuralComponentFactory,
     build_component,
@@ -51,6 +52,7 @@ from .tgc import TGCComponentFactory
 __all__ = [
     "COMPONENT_FACTORY_REGISTRY",
     "DECODER_TARGETS",
+    "GENERIC_KEYWORDS",
     "KNOWN_DECODER_TYPES",
     "MDAM_ENCODER_TARGET",
     "MOE_ENCODER_TARGET",

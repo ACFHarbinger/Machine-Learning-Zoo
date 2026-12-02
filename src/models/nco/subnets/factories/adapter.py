@@ -6,8 +6,11 @@ encoder takes, so an encoder plugs into
 
 * node features with the problem's init embedding (``[B, N, embed_dim]``);
 * an adjacency from ``td["edges"]`` when the state has one (True/1 = edge), else a k-nearest-neighbour adjacency
-  of ``td["locs"]`` (:func:`~src.models.nco.subnets.encoders.graph_inputs.knn_adjacency`, the depot connected to
-  every node; ``k_neighbors=None`` = complete graph);
+  of ``td["locs"]`` (:func:`~src.models.nco.subnets.encoders.graph_inputs.knn_adjacency`; ``k_neighbors=None`` =
+  complete graph). Node 0 is treated as a depot connected to and from every node only when the problem has one
+  (``add_depot=None``, the default, reads this from a ``"depot"`` entry in the state; the zoo's routing problems,
+  TSP included, all prepend a depot to ``locs``). Pass ``add_depot=False`` for states whose node 0 is an ordinary
+  city;
 
 and calls the encoder with the arguments it takes:
 
@@ -54,6 +57,7 @@ class GraphEncoderAdapter(AutoregressiveEncoder):
         init_embedding: Problem init embedding.
         encoder: The graph encoder.
         k_neighbors: Neighbours per customer of the built adjacency (None = complete graph).
+        add_depot: Node 0 is a depot hub of the built adjacency (None = when the state has ``"depot"``).
     """
 
     def __init__(
@@ -63,6 +67,7 @@ class GraphEncoderAdapter(AutoregressiveEncoder):
         embed_dim: int = 128,
         k_neighbors: float | None = None,
         init_embedding: nn.Module | None = None,
+        add_depot: bool | None = None,
         **encoder_kwargs: Any,
     ) -> None:
         """Build the adapter.
@@ -73,6 +78,7 @@ class GraphEncoderAdapter(AutoregressiveEncoder):
             embed_dim: Embedding dimension (also passed to the factory as ``embed_dim``).
             k_neighbors: Neighbours per customer (int), a fraction of the customers (float), or None.
             init_embedding: Replaces the problem's init embedding.
+            add_depot: Connect node 0 to and from every node in the kNN graph. None: when the state has ``"depot"``.
             encoder_kwargs: Encoder configuration (with a factory name). GCN and MLP take their width from
                 ``feed_forward_hidden``, which must equal ``embed_dim``.
 
@@ -91,6 +97,7 @@ class GraphEncoderAdapter(AutoregressiveEncoder):
             )
         self.encoder = encoder
         self.k_neighbors = k_neighbors
+        self.add_depot = add_depot
 
     def adjacency(self, td: TensorDictBase) -> torch.Tensor:
         """The graph of the state: ``td["edges"]`` when present, else the kNN graph of ``td["locs"]``.
@@ -104,7 +111,8 @@ class GraphEncoderAdapter(AutoregressiveEncoder):
         edges = td.get("edges", None)
         if edges is not None:
             return cast(torch.Tensor, edges).bool()
-        return knn_adjacency(cast(torch.Tensor, td["locs"]), self.k_neighbors)
+        add_depot = "depot" in td if self.add_depot is None else self.add_depot
+        return knn_adjacency(cast(torch.Tensor, td["locs"]), self.k_neighbors, add_depot=add_depot)
 
     def forward(self, td: TensorDictBase, **kwargs: Any) -> torch.Tensor:
         """Encode the state.

@@ -1,7 +1,7 @@
 """Component factory of the mixture-of-experts graph attention encoder.
 
-Adapted from WSmart-Route ``logic/src/models/subnets/factories/moe.py``. The encoder belongs to the MoE model
-package and is imported by name on first use (:data:`MOE_ENCODER_TARGET`); a missing package raises
+Adapted from WSmart-Route ``logic/src/models/subnets/factories/moe.py``. The encoder belongs to the MoE unit
+(``subnets/encoders/moe``) and is imported by name on first use (:data:`MOE_ENCODER_TARGET`); a missing package raises
 :class:`~src.exceptions.ConfigurationError`.
 
 Attributes:
@@ -21,7 +21,7 @@ from torch import nn
 
 from .base import NCO_PACKAGE, NeuralComponentFactory, build_component, import_target
 
-MOE_ENCODER_TARGET = f"{NCO_PACKAGE}.moe:MoEGraphAttentionEncoder"
+MOE_ENCODER_TARGET = f"{NCO_PACKAGE}.subnets.encoders.moe:MoEGraphAttentionEncoder"
 
 
 class MoEComponentFactory(NeuralComponentFactory):
