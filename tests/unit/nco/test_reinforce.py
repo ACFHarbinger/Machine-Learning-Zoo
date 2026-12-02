@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+from collections.abc import Iterator
 from typing import Any, cast
 
 import pytest
@@ -34,6 +35,17 @@ from .tiny_models import EMBED_DIM, heuristic_policy, tiny_policy
 
 NUM_LOC = 5
 BATCH = 6
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _single_torch_thread() -> Iterator[None]:
+    """Run this module's tiny models on one intra-op thread (oversubscription makes them >10x slower)."""
+    previous = torch.get_num_threads()
+    torch.set_num_threads(1)
+    yield
+    torch.set_num_threads(previous)
+
+
 CRITIC_KWARGS = {"embed_dim": EMBED_DIM, "hidden_dim": EMBED_DIM, "n_layers": 1, "n_heads": 2}
 BASELINE_KWARGS: dict[str, dict[str, Any]] = {
     "none": {},

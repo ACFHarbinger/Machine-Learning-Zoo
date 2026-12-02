@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import pickle
+from collections.abc import Iterator
 from typing import cast
 
 import pytest
@@ -45,6 +46,15 @@ from .tiny_models import EMBED_DIM, tiny_heatmap_policy, tiny_policy
 ENV_NAMES = ["tsp", "cvrp", "op", "pctsp"]
 NUM_LOC = 6
 BATCH = 4
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _single_torch_thread() -> Iterator[None]:
+    """Run this module's tiny models on one intra-op thread (oversubscription makes them >10x slower)."""
+    previous = torch.get_num_threads()
+    torch.set_num_threads(1)
+    yield
+    torch.set_num_threads(previous)
 
 
 def _setup(name: str, seed: int = 0) -> tuple[object, TensorDict]:
