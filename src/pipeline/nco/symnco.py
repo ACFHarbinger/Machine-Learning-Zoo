@@ -16,7 +16,8 @@ without it gets ``loss_inv = 0``. Validation (:meth:`SymNCO.validate`) decodes e
 every start and keeps the best, as upstream's validation step.
 
 Differences from upstream (interface level): the starts are distinct (the zoo policy forces
-``env.select_start_nodes`` when ``num_starts > 1``; upstream sampled them freely), the augmentation ordering fix of
+``env.select_start_nodes`` when ``num_starts > 1``; upstream sampled them freely; on pdp only the pickups are
+feasible first nodes, so they repeat), the augmentation ordering fix of
 :mod:`src.pipeline.nco.augmentation` applies (upstream's dihedral augmentation mixed instances, which made the
 ``[B, A, S]`` reshape wrong), and the training metrics are returned by :meth:`SymNCO.calculate_loss` instead of
 being logged.

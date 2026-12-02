@@ -23,6 +23,9 @@ Differences from upstream (interface level):
 * The starts are distinct: the zoo's :class:`~src.models.nco.common.autoregressive.policy.AutoregressivePolicy`
   forces start ``s`` to ``env.select_start_nodes`` whenever ``num_starts > 1``. Upstream's fallback passed
   ``start_nodes=None``, so its "starts" were independent samples from the same first node distribution.
+  ``select_start_nodes`` cycles over the customers feasible at the first step, so a start repeats when fewer are
+  feasible than ``num_starts`` (e.g. pdp with the default ``S = N``: only the ``N / 2`` pickups are feasible, so each
+  appears twice).
 * ``mandatory_starts_only`` and the start selection by the largest per-node quantity are waste-collection specific
   and not ported.
 

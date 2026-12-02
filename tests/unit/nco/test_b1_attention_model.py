@@ -56,6 +56,14 @@ def test_upstream_defaults() -> None:
     assert not layer.ff.module.sub_layers[1].apply_threshold
 
 
+def test_query_projection_follows_upstream_fallback() -> None:
+    # A bare current-node context (tsp, pdp) gets upstream's learned query; state-feature contexts project themselves.
+    for name in ("tsp", "pdp"):
+        assert isinstance(AttentionModelPolicy(name, **TINY).decoder.project_step_context, torch.nn.Linear)
+    for name in ("cvrp", "spctsp"):
+        assert isinstance(AttentionModelPolicy(name, **TINY).decoder.project_step_context, torch.nn.Identity)
+
+
 @pytest.mark.parametrize("env_name", ENVS)
 @pytest.mark.parametrize("strategy", ["greedy", "sampling", "multistart_greedy", "beam_search"])
 def test_forward_shapes_and_valid_solutions(env_name: str, strategy: str) -> None:

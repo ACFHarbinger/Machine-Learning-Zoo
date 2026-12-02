@@ -13,6 +13,13 @@ Differences from upstream (interface level): the step is the
 ``~td["action_mask"]`` (upstream's state wrapper produced the same mask), and the returned mask uses
 True = feasible.
 
+Step context: upstream used a registered context embedder only for its waste-collection problems; for every other
+problem it fell back to the current-node embedding followed by a learned ``Linear(E -> E, bias=False)`` query. The
+port keeps that fallback for problems whose zoo context has no state feature (tsp, pdp: the context is the bare
+current-node embedding, so the learned query projection is added) and, for cvrp, op, pctsp and spctsp, uses the
+zoo's context embedders, which append the remaining capacity, remaining length budget or prize still required and
+project with their own learned linear map (a deviation from upstream's current-node-only fallback).
+
 Attributes:
     one_to_many_logits: Glimpse attention and pointer logits of one query per row.
     make_heads: ``[B, N, E] -> [B, H, N, E / H]``.
@@ -159,8 +166,13 @@ class GlimpseDecoder(AutoregressiveDecoder):
         self.project_node_embeddings = nn.Linear(embed_dim, 3 * embed_dim, bias=False)
         if env_name.lower() in CONTEXT_EMBEDDING_REGISTRY:
             self.context_embedding: nn.Module | None = get_context_embedding(env_name, embed_dim)
-            self.project_step_context: nn.Module = nn.Identity()
             self.step_context_dim = int(getattr(self.context_embedding, "step_context_dim", embed_dim))
+            if isinstance(getattr(self.context_embedding, "project_step_context", None), nn.Identity):
+                # A context without state features is the bare current-node embedding: learn the query as
+                # upstream's fallback does.
+                self.project_step_context: nn.Module = nn.Linear(embed_dim, embed_dim, bias=False)
+            else:
+                self.project_step_context = nn.Identity()
         else:
             self.context_embedding = None
             self.project_step_context = nn.Linear(embed_dim, embed_dim, bias=False)
