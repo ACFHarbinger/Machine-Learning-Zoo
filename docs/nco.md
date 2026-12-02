@@ -136,6 +136,7 @@ are shared.
 
 ```python
 from src.models.nco.common import AutoregressiveDecoder, AutoregressiveEncoder, AutoregressivePolicy
+from src.models.nco.common.decoding import repeat_hidden
 from src.models.nco.subnets.embeddings import get_context_embedding, get_init_embedding
 from src.models.nco.subnets.encoders.common import MultiHeadAttentionEncoder
 
@@ -257,11 +258,13 @@ res = algo.validate(val_instances, reference_cost=ref)      # evaluate_policy wi
 - Lightning (optional):
 
   ```python
-  NCOLightningModule(algo, train_size, batch_size)
-  pl.Trainer(...).fit(module)
+  module = NCOLightningModule(algo, train_size, batch_size)
+  pl.Trainer(max_epochs=..., reload_dataloaders_every_n_epochs=1).fit(module)
   ```
 
-  The plain-torch algorithm stays the source of truth.
+  The plain-torch algorithm stays the source of truth. `reload_dataloaders_every_n_epochs=1` is required:
+  without it Lightning builds the data loader once, and every epoch reuses the first epoch's instances and
+  rollout-baseline values (the module logs a warning).
 
 ## Evaluation
 

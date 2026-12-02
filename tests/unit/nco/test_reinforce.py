@@ -297,7 +297,7 @@ class TestEvaluation:
         assert abs(metrics["val/reward"] + metrics["val/cost"]) < 1e-4
 
 
-def test_lightning_wrapper_trains_one_epoch() -> None:
+def test_lightning_wrapper_trains_two_epochs() -> None:
     pl = pytest.importorskip("pytorch_lightning")
     from src.pipeline.nco.lightning_module import NCOLightningModule
 
@@ -305,8 +305,9 @@ def test_lightning_wrapper_trains_one_epoch() -> None:
     before = _snapshot(algo.policy)
     module = NCOLightningModule(algo, train_size=8, batch_size=4)
     trainer = pl.Trainer(
-        max_epochs=1,
+        max_epochs=2,
         accelerator="cpu",
+        reload_dataloaders_every_n_epochs=1,
         logger=False,
         enable_checkpointing=False,
         enable_progress_bar=False,
@@ -314,3 +315,4 @@ def test_lightning_wrapper_trains_one_epoch() -> None:
     )
     trainer.fit(module)
     assert _changed(before, algo.policy)
+    assert trainer.current_epoch == 2

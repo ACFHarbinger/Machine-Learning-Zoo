@@ -9,11 +9,12 @@ Attributes:
 
 Example:
     >>> module = NCOLightningModule(REINFORCE(env, policy, baseline="exponential"), train_size=1024, batch_size=64)
-    >>> pl.Trainer(max_epochs=2, accelerator="cpu", logger=False).fit(module)
+    >>> pl.Trainer(max_epochs=2, accelerator="cpu", reload_dataloaders_every_n_epochs=1).fit(module)
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Any, cast
 
 import torch
@@ -21,6 +22,8 @@ from tensordict import TensorDict, TensorDictBase
 from torch.utils.data import DataLoader
 
 from .epoch import prepare_epoch, regenerate_dataset
+
+logger = logging.getLogger(__name__)
 
 try:
     import pytorch_lightning as pl
@@ -72,8 +75,17 @@ class NCOLightningModule(pl.LightningModule):
         self.train_dataset: Any = None
 
     def on_fit_start(self) -> None:
-        """Create the rollout baseline's comparison pool."""
+        """Create the rollout baseline's comparison pool; warn when the data would not be refreshed per epoch.
+
+        Fresh instances (and fresh rollout-baseline values after a promotion) need
+        ``Trainer(reload_dataloaders_every_n_epochs=1)``; otherwise :meth:`train_dataloader` runs once per fit.
+        """
         self.algorithm.setup_baseline(max(2, self.train_size))
+        if getattr(self.trainer, "reload_dataloaders_every_n_epochs", 1) != 1:
+            logger.warning(
+                "NCOLightningModule: pass Trainer(reload_dataloaders_every_n_epochs=1); otherwise every epoch reuses "
+                "the first epoch's instances and rollout-baseline values"
+            )
 
     def train_dataloader(self) -> DataLoader[Any]:
         """Fresh instances for the current epoch (wrapped with baseline values when precomputed).

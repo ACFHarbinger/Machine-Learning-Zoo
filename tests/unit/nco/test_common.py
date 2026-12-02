@@ -138,8 +138,11 @@ class TestAutoregressiveDecoding:
         assert bool(env.check_solution(batchify(td, 3), beams).all())
         assert torch.allclose(out["reward"], out["beam_reward"].max(dim=1).values)
         greedy = policy(td, env, strategy="greedy")
-        # The greedy path has the highest single-beam score, so beam search never loses it entirely.
-        assert bool((out["reward"] >= greedy["reward"] - 1e-5).all()) or name in ("op", "pctsp")
+        single = policy(td, env, strategy="beam_search", beam_width=1)
+        # A beam of width 1 keeps the most probable action at every step: exactly the greedy decode.
+        assert torch.equal(single["actions"], greedy["actions"])
+        assert torch.allclose(single["reward"], greedy["reward"])
+        assert torch.allclose(single["log_likelihood"], greedy["log_likelihood"], atol=1e-5)
 
     def test_teacher_forcing_reproduces_the_log_likelihood(self, name: str) -> None:
         env, td = _setup(name)

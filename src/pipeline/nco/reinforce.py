@@ -41,7 +41,7 @@ import torch
 from tensordict import TensorDict, TensorDictBase
 from torch import nn
 
-from ...exceptions import ConfigurationError
+from ...exceptions import ConfigurationError, TrainingError
 from .baselines import Baseline, WarmupBaseline, get_baseline
 from .data import TensorDictDataset, iterate_batches
 from .epoch import prepare_epoch, regenerate_dataset
@@ -297,7 +297,7 @@ class REINFORCE:
             Metrics as floats: ``loss``, ``grad_norm`` and those of :meth:`calculate_loss`.
 
         Raises:
-            ConfigurationError: If the loss is not finite.
+            TrainingError: If the loss is not finite.
         """
         self.policy.train()
         self.baseline.train()
@@ -306,7 +306,7 @@ class REINFORCE:
         out = self.rollout(td, "train")
         loss, metrics = self.calculate_loss(td, out, self.env, baseline_val)
         if not bool(torch.isfinite(loss)):
-            raise ConfigurationError(f"non-finite REINFORCE loss {loss.item()}")
+            raise TrainingError(f"non-finite REINFORCE loss {loss.item()}")
         self.optimizer.zero_grad(set_to_none=True)
         loss.backward()
         params = self.parameters()
