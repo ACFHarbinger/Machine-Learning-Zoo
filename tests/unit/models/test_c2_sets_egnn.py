@@ -107,7 +107,11 @@ def test_permutation_equivariance_and_node_mask() -> None:
 
 
 def test_seeded_determinism() -> None:
-    h, x, adj = torch.ones(1, 4, 1), torch.randn(1, 4, 3, generator=torch.Generator().manual_seed(1)), torch.ones(1, 4, 4)
+    h, x, adj = (
+        torch.ones(1, 4, 1),
+        torch.randn(1, 4, 3, generator=torch.Generator().manual_seed(1)),
+        torch.ones(1, 4, 4),
+    )
     torch.manual_seed(13)
     a = EGNN(1, hidden_dim=8, n_layers=2)(h, x, adj)
     torch.manual_seed(13)

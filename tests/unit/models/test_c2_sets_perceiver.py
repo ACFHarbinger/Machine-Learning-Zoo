@@ -106,6 +106,30 @@ def test_padding_under_mask_is_ignored() -> None:
         assert torch.allclose(model(x, pos=pos), model(x_pad, mask, pos=pos_pad), atol=1e-5)
 
 
+def test_padding_under_mask_is_ignored_with_default_positions() -> None:
+    """With ``pos`` omitted the grid is built over valid elements, so padding cannot shift it."""
+    torch.manual_seed(0)
+    model = small_perceiver().eval()
+    x = torch.randn(2, 20, 3)
+    with torch.no_grad():
+        ref = model(x)
+        # All-True mask is the same as no mask.
+        assert torch.allclose(ref, model(x, torch.ones(2, 20, dtype=torch.bool)), atol=1e-6)
+        # Trailing padding.
+        x_pad = torch.cat([x, 30.0 * torch.randn(2, 9, 3)], dim=1)
+        mask = torch.zeros(2, 29, dtype=torch.bool)
+        mask[:, :20] = True
+        assert torch.allclose(ref, model(x_pad, mask), atol=1e-5)
+        # Interleaved padding (real elements kept in order, different slots per sample).
+        x_mix = 30.0 * torch.randn(2, 35, 3)
+        mask_mix = torch.zeros(2, 35, dtype=torch.bool)
+        for b in range(2):
+            slots = torch.randperm(35, generator=torch.Generator().manual_seed(b))[:20].sort().values
+            x_mix[b, slots] = x[b]
+            mask_mix[b, slots] = True
+        assert torch.allclose(ref, model(x_mix, mask_mix), atol=1e-5)
+
+
 def test_seeded_determinism() -> None:
     x = torch.randn(2, 30, 3, generator=torch.Generator().manual_seed(1))
     torch.manual_seed(3)

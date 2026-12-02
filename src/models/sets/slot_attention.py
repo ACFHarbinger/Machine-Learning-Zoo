@@ -89,7 +89,9 @@ class SlotAttention(BaseModel):
         nn.init.xavier_uniform_(self.slots_mu)
         nn.init.xavier_uniform_(self.slots_log_sigma)
 
-    def sample_slots(self, batch_size: int, num_slots: int | None = None, generator: torch.Generator | None = None) -> torch.Tensor:
+    def sample_slots(
+        self, batch_size: int, num_slots: int | None = None, generator: torch.Generator | None = None
+    ) -> torch.Tensor:
         """Draw initial slots from the learned Gaussian.
 
         Args:
@@ -190,7 +192,9 @@ class SlotSetAutoEncoder(BaseModel):
             nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim),
         )
-        self.slot_attention = SlotAttention(hidden_dim, num_slots, slot_dim, num_iterations, mlp_hidden_dim=2 * slot_dim)
+        self.slot_attention = SlotAttention(
+            hidden_dim, num_slots, slot_dim, num_iterations, mlp_hidden_dim=2 * slot_dim
+        )
         self.decoder = nn.Sequential(
             nn.Linear(slot_dim, hidden_dim), nn.ReLU(), nn.Linear(hidden_dim, 2 * point_dim + 1)
         )

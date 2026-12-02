@@ -197,7 +197,9 @@ class Perceiver(BaseModel):
             return CrossAttentionBlock(latent_dim, full_dim, cross_heads, ff_mult)
 
         def make_latent() -> nn.ModuleList:
-            return nn.ModuleList(LatentSelfAttentionBlock(latent_dim, latent_heads, ff_mult) for _ in range(self_per_cross))
+            return nn.ModuleList(
+                LatentSelfAttentionBlock(latent_dim, latent_heads, ff_mult) for _ in range(self_per_cross)
+            )
 
         n_cross = min(depth, 2) if weight_sharing else depth
         n_latent = 1 if weight_sharing else depth
@@ -206,14 +208,30 @@ class Perceiver(BaseModel):
         self.weight_sharing = weight_sharing
         self.head = nn.Sequential(nn.LayerNorm(latent_dim), nn.Linear(latent_dim, output_dim))
 
-    def _with_positions(self, x: torch.Tensor, pos: torch.Tensor | None) -> torch.Tensor:
+    def _with_positions(
+        self, x: torch.Tensor, pos: torch.Tensor | None, mask: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Append Fourier position features to ``x``.
+
+        Without ``pos`` and with ``input_axis == 1``, the grid spans ``[-1, 1]`` over the *valid*
+        elements of each sample: element ``r`` of ``L`` valid ones (in order) gets ``-1 + 2 r / (L - 1)``.
+        Without a mask this is ``linspace(-1, 1, M)``; with a mask, padding does not shift the
+        positions of the real elements. Padded slots get position 0 (they are masked out anyway).
+        """
         if self.input_axis == 0:
             return x
         if pos is None:
             if self.input_axis != 1:
                 raise ConfigurationError("Pass `pos` explicitly when input_axis > 1.")
-            grid = torch.linspace(-1.0, 1.0, x.size(1), device=x.device, dtype=x.dtype)
-            pos = grid.view(1, -1, 1).expand(x.size(0), -1, -1)
+            if mask is None:
+                grid = torch.linspace(-1.0, 1.0, x.size(1), device=x.device, dtype=x.dtype)
+                pos = grid.view(1, -1, 1).expand(x.size(0), -1, -1)
+            else:
+                valid = mask.to(dtype=torch.bool)
+                rank = valid.long().cumsum(dim=1) - 1
+                length = valid.sum(dim=1, keepdim=True)
+                grid = -1.0 + 2.0 * rank.to(x.dtype) / (length - 1).clamp_min(1).to(x.dtype)
+                pos = torch.where(valid, grid, torch.zeros_like(grid)).unsqueeze(-1)
         return torch.cat([x, fourier_encode(pos, self.max_freq, self.num_freq_bands)], dim=-1)
 
     def forward(  # type: ignore[override]
@@ -230,7 +248,8 @@ class Perceiver(BaseModel):
             x: Inputs ``(B, M, input_dim)``.
             mask: Optional boolean mask ``(B, M)``; ``True`` marks real inputs.
             pos: Optional positions ``(B, M, input_axis)`` in ``[-1, 1]``; for ``input_axis == 1`` a
-                uniform grid over the input index is used when omitted.
+                uniform grid over the input index is used when omitted (over the valid elements only
+                when ``mask`` is given, so trailing or interleaved padding does not shift positions).
             return_embedding: Return the averaged latents instead of logits. Defaults to
                 ``output_type == "embedding"``.
             return_sequence: Return the final latent array ``(B, num_latents, latent_dim)``.
@@ -238,7 +257,7 @@ class Perceiver(BaseModel):
         Returns:
             Logits ``(B, output_dim)``, an embedding ``(B, latent_dim)`` or the latent array.
         """
-        inputs = self._with_positions(x, pos)
+        inputs = self._with_positions(x, pos, mask)
         z = self.latents.unsqueeze(0).expand(x.size(0), -1, -1)
         for i in range(self.depth):
             cross = self.cross_blocks[min(i, len(self.cross_blocks) - 1)]

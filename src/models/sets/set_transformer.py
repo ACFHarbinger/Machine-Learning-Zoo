@@ -11,8 +11,12 @@ Building blocks (all permutation-equivariant except the pooling ``PMA``, which i
 ``SetTransformer`` stacks an encoder of ISABs (or SABs), a ``PMA`` decoder, optional SABs on the
 ``k`` pooled vectors and a final linear layer. Attention reuses ``nn.MultiheadAttention``; padded
 elements are excluded through its ``key_padding_mask``. As in the reference code, the queries are
-always projected (``H = LN(fc_q(X) + Multihead(...))``). One difference: ``nn.MultiheadAttention``
-scales logits by ``sqrt(dim / num_heads)`` (per head), while the reference code divides by ``sqrt(dim)``.
+always projected (``H = LN(fc_q(X) + Multihead(...))``). Differences from the reference code, all from
+reusing ``nn.MultiheadAttention``: it applies its own query in-projection on top of ``fc_q(X)`` (the
+residual still uses ``fc_q(X)``), it adds an output projection on the attention result before ``ln0``
+that the reference does not have, and it scales logits by ``sqrt(dim / num_heads)`` (per head) where
+the reference divides by ``sqrt(dim)``. ``PMA`` applies ``rFF(Z)`` as in the paper (the reference code
+omits it).
 
 Reference:
     Set Transformer: A Framework for Attention-based Permutation-Invariant Neural Networks, 2019,
@@ -230,7 +234,9 @@ class SetTransformer(BaseModel):
         if dim != dim_hidden:
             self.encoder.append(_Project(dim, dim_hidden))
         self.pma = PMA(dim_hidden, num_heads, num_outputs, layer_norm)
-        self.decoder = nn.ModuleList(SAB(dim_hidden, dim_hidden, num_heads, layer_norm) for _ in range(num_decoder_layers))
+        self.decoder = nn.ModuleList(
+            SAB(dim_hidden, dim_hidden, num_heads, layer_norm) for _ in range(num_decoder_layers)
+        )
         self.out = nn.Linear(dim_hidden, output_dim)
 
     def encode(self, x: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
