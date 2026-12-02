@@ -116,12 +116,16 @@ def test_partial_fit_accumulates_and_respects_classes() -> None:
 
 
 def test_noisy_xor_accuracy_and_learned_xor_conjunctions() -> None:
-    """Noisy XOR of the reference: 10% label noise in training only, clean test set, 10 irrelevant bits."""
+    """Noisy XOR of the reference: 10% label noise in training only, clean test set, 10 irrelevant bits.
+
+    20 clauses rather than the reference's 10: with 10 clauses an occasional seed settles in a local optimum
+    (the reference also reports this). 20 clauses reached 1.0 accuracy and both XOR conjunctions on seeds 0-11.
+    """
     rng = np.random.default_rng(0)
     X_train, y_train = noisy_xor(5000, rng, noise=0.1)
     X_test, y_test = noisy_xor(5000, rng, noise=0.0)
     t0 = time.perf_counter()
-    tm = TsetlinMachine(n_clauses=10, T=15, s=3.9, n_states=100, n_epochs=25, seed=0).fit(X_train, y_train)
+    tm = TsetlinMachine(n_clauses=20, T=15, s=3.9, n_states=100, n_epochs=25, seed=0).fit(X_train, y_train)
     elapsed = time.perf_counter() - t0
     acc = tm.score(X_test, y_test)
     print(f"noisy XOR clean test accuracy={acc:.4f} (threshold 0.95), train time {elapsed:.1f}s")

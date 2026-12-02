@@ -30,6 +30,31 @@ def test_recovers_x_squared_plus_x() -> None:
     namespace = {"x0": x_new[:, 0], "log": np.log, "abs": np.abs}
     np.testing.assert_allclose(eval(expr, {"__builtins__": {}}, namespace), sr.predict(x_new), atol=1e-9)
     assert sr.generations_ <= 20
+    # Evolution did the work: the initial population (generation 0) is far from the target.
+    assert sr.history_[0]["best_raw_fitness"] > 1e-3
+    assert sr.best_program_.raw_fitness <= 1e-10
+
+
+def test_recovery_needs_genetic_operators() -> None:
+    """Ablation: same seed and budget with every operator off (pure reproduction) must not find the target."""
+    xs = np.linspace(-2, 2, 40)[:, None]
+    ys = xs[:, 0] ** 2 + xs[:, 0]
+    common = {"population_size": 200, "generations": 20, "function_set": FUNCS, "const_range": None, "seed": 1}
+    full = SymbolicRegressor(**common).fit(xs, ys)
+    ablated = SymbolicRegressor(
+        **common, p_crossover=0.0, p_subtree_mutation=0.0, p_hoist_mutation=0.0, p_point_mutation=0.0
+    ).fit(xs, ys)
+    assert full.best_program_.raw_fitness <= 1e-10
+    assert ablated.generations_ == 20  # never hit the stopping criterion
+    assert ablated.best_program_.raw_fitness > 1e-3
+    # Crossover alone and mutation alone each still reach the target on this seed.
+    for ops in (
+        {"p_crossover": 0.9, "p_subtree_mutation": 0.0, "p_hoist_mutation": 0.0, "p_point_mutation": 0.0},
+        {"p_crossover": 0.0, "p_subtree_mutation": 0.3, "p_hoist_mutation": 0.0, "p_point_mutation": 0.3},
+    ):
+        part = SymbolicRegressor(**common, **ops).fit(xs, ys)
+        print(f"ops={ops}: best raw fitness {part.best_program_.raw_fitness:.3g} in {part.generations_} generations")
+        assert part.best_program_.raw_fitness <= 1e-10
 
 
 def test_protected_operators_never_produce_nan() -> None:
