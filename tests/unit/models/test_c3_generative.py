@@ -112,6 +112,14 @@ class TestFlowMatching:
         assert model(x, torch.rand(5)).shape == (5, 3)
         assert model(x, torch.tensor(0.5)).shape == (5, 3)
         assert get_model("conditional_flow_matching") is FlowMatching
+        import src.models as models_pkg
+        from src.models import autoencoders, probabilistic
+
+        assert probabilistic.FlowMatching is FlowMatching and probabilistic.ConditionalFlowMatching is FlowMatching
+        assert {"ConditionalFlowMatching", "NCSN", "JEM", "ReplayBuffer"} <= set(probabilistic.__all__)
+        assert "FlowMatching" not in probabilistic.__all__  # keeps the top-level star-import free of clashes
+        assert {"VQVAE", "VectorQuantizer"} <= set(autoencoders.__all__)
+        assert models_pkg.ConditionalFlowMatching is FlowMatching and models_pkg.VQVAE is VQVAE
         with pytest.raises(ConfigurationError):
             FlowMatching(data_dim=2, time_embed_dim=3)
         with pytest.raises(ConfigurationError):
@@ -336,7 +344,7 @@ class TestJEM:
         assert torch.equal(run(), run())
 
     def test_classifies_and_generates(self) -> None:
-        """Accuracy within 3 points of a plain MLP, SGLD energy below uniform noise, buffer used."""
+        """Accuracy within 3 points of a plain MLP, SGLD samples match the data energy and region, buffer used."""
         gen = torch.Generator().manual_seed(0)
         x_train, y_train = jem_data(1500, gen)
         x_test, y_test = jem_data(3000, torch.Generator().manual_seed(9))
@@ -378,7 +386,18 @@ class TestJEM:
         uniform = buf.uniform(1000)
         samples = sgld_sample(model, uniform, n_steps=100, step_size=1.0, generator=torch.Generator().manual_seed(4))
         with torch.no_grad():
-            assert model.energy(samples).mean() < model.energy(uniform).mean()
+            e_data = model.energy(x_test).mean().item()
+            e_uniform = model.energy(uniform).mean().item()
+            e_sgld = model.energy(samples).mean().item()
+        assert e_sgld < e_uniform
+        # The checks below hold only for a trained EBM. With gen_weight=0 (a plain classifier, same seeds)
+        # the energy falls without bound away from the data: E(data) -4.96 > E(uniform) -7.00, the SGLD
+        # samples reach E -694.5 at mean norm 261, and the buffer drifts to norm ~820. With JEM's
+        # contrastive term: E(data) -0.99 < E(uniform) -0.83, E(sgld) -1.04 at mean norm 1.60.
+        assert e_data < e_uniform  # the data region is more probable than uniform noise
+        assert abs(e_sgld - e_data) < 0.5  # SGLD samples sit at the data's energy level, not far below it
+        assert samples.norm(dim=1).mean() < 3.0  # data mean norm is 1.83; samples stay in the data region
+        assert buf.buffer.norm(dim=1).mean() < 3.0  # persistent chains stay bounded too
 
         changed = (buf.buffer - initial).abs().sum(1) > 0
         assert changed.float().mean() > 0.9  # 600 x 128 draws from 2000 slots touch nearly all of them

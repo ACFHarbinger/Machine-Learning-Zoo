@@ -74,6 +74,9 @@ class VectorQuantizer(nn.Module):
             embedding_dim: Code width ``D``.
             commitment_cost: Commitment weight ``beta`` (paper: 0.25).
             use_ema: Update the codebook with exponential moving averages instead of the codebook loss.
+                As in the paper's Appendix A.1 (no bias correction, no dead-code revival), a code that is
+                never assigned has its EMA weight divided by a smoothed count near ``epsilon``, so it jumps
+                far from the data after the first update and stays unused. Expect some dead codes.
             decay: EMA decay ``gamma`` (paper: 0.99).
             epsilon: Laplace smoothing constant for the EMA cluster sizes.
 
