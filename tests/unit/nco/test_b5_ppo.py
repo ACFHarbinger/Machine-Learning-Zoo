@@ -8,6 +8,7 @@ import pytest
 import torch
 from src.envs.routing import get_env
 from src.exceptions import ConfigurationError
+from src.models.nco.dact import DACTPolicy
 from src.pipeline.nco import NCO_ALGORITHM_REGISTRY, get_algorithm, list_algorithms
 from src.pipeline.nco.ppo import PPO, evaluate_improvement_policy
 
@@ -140,3 +141,79 @@ def test_ppo_improves_a_constructive_policy() -> None:
         algo.train_step(env.generator(batch_size=[64]))
     after = algo.validate(val)["mean_cost"]
     assert after < 0.85 * before, (before, after)
+
+
+def test_improvement_validation_starts_from_the_same_tours_on_every_call() -> None:
+    """Evaluation re-seeds the initial tours per call (comparable epochs); training resets keep drawing new ones."""
+    env, policy = h.make_env(), h.make_policy("dact")
+    data = env.generator(batch_size=[6])
+    first = evaluate_improvement_policy(policy, env, data, batch_size=4, max_steps=3)
+    second = evaluate_improvement_policy(policy, env, data, batch_size=4, max_steps=3)
+    assert torch.equal(first["solution"], second["solution"])
+    torch.testing.assert_close(first["cost"], second["cost"])
+    other_seed = evaluate_improvement_policy(policy, env, data, batch_size=4, max_steps=0, solution_seed=1)
+    same_seed = evaluate_improvement_policy(policy, env, data, batch_size=4, max_steps=0)
+    assert not torch.equal(other_seed["solution"], same_seed["solution"])
+    # The tours come from a fresh generator seeded with solution_seed, and a given solution is kept.
+    attached = env.with_initial_solutions(data, torch.Generator().manual_seed(1))
+    assert "solution" not in data
+    kept = evaluate_improvement_policy(policy, env, attached, batch_size=6, max_steps=0)
+    assert torch.equal(kept["solution"], attached["solution"])
+    # solution_seed=None uses the env's advancing generator: two calls start from different tours.
+    a = evaluate_improvement_policy(policy, env, data, batch_size=6, max_steps=0, solution_seed=None)
+    b = evaluate_improvement_policy(policy, env, data, batch_size=6, max_steps=0, solution_seed=None)
+    assert not torch.equal(a["solution"], b["solution"])
+    # Training resets still draw fresh tours.
+    assert not torch.equal(env.reset(data)["solution"], env.reset(data)["solution"])
+
+
+def test_fit_validation_is_comparable_across_epochs() -> None:
+    """With lr=0 the policy does not change, so every epoch's validation reward is identical."""
+    algo = _ppo("dact", ppo_epochs=1, mini_batch_size=0.5, optimizer_kwargs={"lr": 0.0})
+    val = algo.env.generator(batch_size=[4])
+    history = algo.fit(epochs=3, train_size=4, batch_size=4, val_data=val)
+    assert len({row["val_reward"] for row in history}) == 1, history
+
+
+def _all_two_opt_costs(env: object, base: object) -> torch.Tensor:
+    """Closed tour length after every 2-opt move ``(i, j)`` of every instance: ``[K, N+1, N+1]``."""
+    from src.envs.routing.tsp_kopt import TSPkoptEnv
+
+    assert isinstance(env, TSPkoptEnv)
+    k, n = base.batch_size[0], env.num_nodes(base)  # type: ignore[attr-defined]
+    locs = env.full_locs(base)  # type: ignore[arg-type]
+    costs = torch.empty(k, n, n)
+    for i in range(n):
+        for j in range(n):
+            td = env.reset(base)  # type: ignore[arg-type]
+            td["action"] = torch.tensor([[i, j]] * k)
+            costs[:, i, j] = env.tour_length(locs, env.step(td)["next"]["solution"])
+    return costs
+
+
+def test_ppo_teaches_dact_instance_dependent_moves() -> None:
+    """PPO learns DACT moves that beat both the start tours and the best input-independent move.
+
+    Four fixed TSP10 instances with fixed start tours, 16 copies each, one 2-opt move per episode. Brute force gives
+    the best single move per instance and the best move shared by all instances; a policy whose decoder ignores the
+    encoder cannot beat the latter, and a flipped advantage sign cannot shorten the tours.
+    """
+    env = h.make_env(seed=1)
+    torch.manual_seed(1)
+    policy = DACTPolicy(embed_dim=32, num_layers=1, num_heads=4)
+    algo = PPO(
+        env, policy, ppo_epochs=4, mini_batch_size=0.5, optimizer_kwargs={"lr": 3e-3}, critic_kwargs={"hidden_dim": 32}
+    )
+    base = env.with_initial_solutions(env.generator(batch_size=[4]), torch.Generator().manual_seed(1))
+    base["max_steps"] = torch.ones(4, dtype=torch.long)
+    train = torch.cat([base] * 16)
+    costs = _all_two_opt_costs(env, base)
+    start = float(env.tour_length(env.full_locs(base), base["solution"]).mean())
+    best_shared_move = float(costs.mean(0).min())
+    best_moves = float(costs.flatten(1).min(1).values.mean())
+    before = algo.validate(base)["mean_cost"]
+    for _ in range(60):
+        algo.train_step(train)
+    after = algo.validate(base)["mean_cost"]
+    assert best_moves <= after < best_shared_move < start, (best_moves, after, best_shared_move, start, before)
+    assert after < before - 0.5, (before, after)

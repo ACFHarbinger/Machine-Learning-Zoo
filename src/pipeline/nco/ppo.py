@@ -35,6 +35,13 @@ Differences from upstream, at the interface level:
 * Gradient clipping covers every optimised parameter (policy and critic) as one group, as Lightning's
   ``clip_gradients(optimizer)`` did upstream; ``grad_norm`` is that joint pre-clip norm.
 * The critic sees the reset state (upstream also evaluated it once on the raw batch and discarded the result).
+  A policy that rewrites the start state in its own ``prepare_state`` is not seen by the critic: N2S replaces a
+  precedence-infeasible random tour by the canonical pickup/delivery tour, so for N2S ``V(s_0)`` is computed on
+  the env's tour, not the one the policy improves. Upstream has the same mismatch; it is kept.
+* :func:`evaluate_improvement_policy` (and so :meth:`PPO.validate`) draws the initial tours of instances without a
+  ``solution`` from a generator seeded with ``solution_seed`` (default 0) afresh on every call, so validation on
+  fixed data starts from the same tours every epoch (as upstream's fixed-seed generator did), while training
+  resets keep drawing new tours from the env's advancing generator.
 * Improvement policies replay their stored moves exactly: their ``forward`` takes ``actions`` (see
   :mod:`src.models.nco.improvement_moves`) and ``tsp_kopt`` keeps the stored initial tour on reset. Upstream's
   improvement policies ignored ``actions`` and decoded new moves, so their ratio compared unrelated trajectories.
@@ -89,9 +96,14 @@ def evaluate_improvement_policy(
     strategy: str = "greedy",
     batch_size: int = 256,
     reference_cost: torch.Tensor | None = None,
+    solution_seed: int | None = 0,
     **decode_kwargs: Any,
 ) -> dict[str, Any]:
     """Run an improvement policy on every instance and report the final tours' quality.
+
+    Instances without a ``solution`` start from random tours drawn from a generator seeded with
+    ``solution_seed`` afresh on every call (when the env offers ``with_initial_solutions``), so repeated
+    evaluations of the same data and ``batch_size`` start from the same tours and are comparable across epochs.
 
     Args:
         policy: Improvement policy returning ``reward`` and ``solution``.
@@ -100,6 +112,7 @@ def evaluate_improvement_policy(
         strategy: Move selection strategy.
         batch_size: Instances per batch.
         reference_cost: Reference costs ``[N]`` for the gap.
+        solution_seed: Seed of the initial tours (None: use the env's own advancing generator).
         decode_kwargs: Policy options (``max_steps``, ...).
 
     Returns:
@@ -118,9 +131,15 @@ def evaluate_improvement_policy(
     costs: list[torch.Tensor] = []
     valid: list[torch.Tensor] = []
     solutions: list[torch.Tensor] = []
+    attach = getattr(env, "with_initial_solutions", None)
+    tour_generator: torch.Generator | None = None
+    if solution_seed is not None and attach is not None:
+        tour_generator = torch.Generator(device=env.device).manual_seed(int(solution_seed))
     start = time.perf_counter()
     try:
         for batch in iterate_batches(dataset, batch_size):
+            if tour_generator is not None and "solution" not in batch:
+                batch = attach(batch, tour_generator)
             td = env.reset(batch)
             out = policy(td, env, strategy=strategy, **decode_kwargs)
             solution = cast(torch.Tensor, out["solution"])

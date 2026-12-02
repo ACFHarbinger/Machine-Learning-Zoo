@@ -132,11 +132,18 @@ def check_determinism(name: str) -> None:
 def check_multistart(name: str) -> None:
     """``num_starts`` parallel trajectories per instance come back as ``[B, S, ...]``."""
     env, policy = make_env(), make_policy(name)
-    out = run(policy, env, reset_batch(env), strategy="sampling", num_starts=3, max_steps=2)
+    td = reset_batch(env)
+    with torch.no_grad():
+        out = run(policy, env, td, strategy="sampling", num_starts=3, max_steps=2)
+        # The multistart output layout [B, S, T, k] replays as-is.
+        again = policy(td, env, num_starts=3, actions=out["actions"])
     assert out["reward"].shape == (BATCH, 3)
     assert out["log_likelihood"].shape == (BATCH, 3)
     assert out["solution"].shape == (BATCH, 3, NUM_LOC + 1)
     assert out["actions"].shape[:3] == (BATCH, 3, 2)
+    assert torch.equal(again["solution"], out["solution"])
+    assert torch.equal(again["actions"], out["actions"])
+    torch.testing.assert_close(again["log_likelihood"], out["log_likelihood"])
 
 
 def check_ppo_steps(name: str) -> None:

@@ -15,7 +15,10 @@ True), ``i``, ``done``, plus ``max_steps`` when the instance carries it (``done`
 Differences from upstream, at the interface level:
 
 * The initial tour is drawn from the environment's private seeded generator (``solution_seed``). Upstream made a
-  fresh unseeded ``torch.Generator`` on every call, so every reset of the same batch size drew the same tours.
+  fresh ``torch.Generator`` (default seed) on every call, so every reset of the same batch size drew the same
+  tours. Training resets here draw new tours; evaluation (:func:`src.pipeline.nco.ppo.evaluate_improvement_policy`)
+  attaches tours from a freshly seeded generator via :meth:`TSPkoptEnv.with_initial_solutions`, so validation on
+  fixed data starts from the same tours on every call, as upstream's did.
 * ``reset`` keeps a ``solution`` already present in the instance (validated as a permutation). Upstream always
   replaced it; keeping it lets a trainer replay a rollout from the same starting tour (PPO re-evaluation) and lets
   callers start from their own tour.
@@ -216,6 +219,23 @@ class TSPkoptEnv(ImprovementEnvBase):
         ).to(self.device)
         depot = torch.zeros(bs, 1, dtype=torch.long, device=self.device)
         return torch.cat([depot, tour], dim=1)
+
+    def with_initial_solutions(self, td: TensorDictBase, generator: torch.Generator) -> TensorDictBase:
+        """Copy of ``td`` carrying random initial tours drawn from ``generator`` (``reset`` keeps them).
+
+        Evaluation uses this with a freshly seeded generator, so that every call on the same data starts from
+        the same tours (as upstream's fixed-seed generator did) while training resets keep drawing new ones.
+
+        Args:
+            td: Instances without ``solution``.
+            generator: Random generator of the tours.
+
+        Returns:
+            A shallow copy of ``td`` with ``solution`` ``[B, N+1]``.
+        """
+        out = td.clone(recurse=False)
+        out["solution"] = self._get_initial_solution(cast(TensorDict, td), generator=generator).to(td.device)
+        return out
 
     # ------------------------------------------------------------------ transition
 

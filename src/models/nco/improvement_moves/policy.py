@@ -140,7 +140,8 @@ class MoveImprovementPolicy(ImprovementPolicy):
             max_steps: Refinement steps (default ``td["max_steps"]`` or 10); ignored with ``actions``.
             phase: ``"train"``, ``"val"`` or ``"test"`` (informational).
             return_actions: Include the applied moves.
-            actions: Moves to replay ``[B * num_starts, T, k]`` (``T`` steps).
+            actions: Moves to replay ``[B * num_starts, T, k]`` (``T`` steps) or, with ``num_starts > 1``, the
+                multistart output layout ``[B, num_starts, T, k]``.
             kwargs: Decoder options.
 
         Returns:
@@ -160,6 +161,9 @@ class MoveImprovementPolicy(ImprovementPolicy):
             state = cast(TensorDict, batchify(state, num_starts))
         rows = state.batch_size[0]
         if actions is not None:
+            if num_starts > 1 and actions.dim() == 4:
+                # the multistart output layout [B, S, T, k]: undo unbatchify (row b * S + s)
+                actions = actions.reshape(-1, *actions.shape[2:])
             if actions.size(0) != rows:
                 raise ConfigurationError(f"replay moves have {actions.size(0)} rows, expected {rows}")
             actions = actions.long()
