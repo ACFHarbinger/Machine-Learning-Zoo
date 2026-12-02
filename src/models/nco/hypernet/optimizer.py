@@ -123,7 +123,8 @@ class HyperNetworkOptimizer:
             buffer_size: Maximum replay buffer length.
             period: Cycle length of the time index (upstream fixed 365).
             hidden_dim: Hypernetwork width (upstream fixed 64).
-            seed: Seed of the parameters and of the mini-batch sampling (None: global RNG, as upstream).
+            seed: Seed of the parameters and of the mini-batch sampling (None: global RNG, as upstream). The
+                parameter seeding runs in a forked RNG, so the caller's global RNG state is left unchanged.
         """
         self.input_dim = len(METRIC_NAMES)
         self.output_dim = len(cost_weight_keys)
@@ -131,11 +132,13 @@ class HyperNetworkOptimizer:
         self.constraint_value = constraint_value
         self.device = torch.device(device)
         self.period = period
-        if seed is not None:
-            torch.manual_seed(seed)
-        self.hypernetwork = HyperNetwork(
-            input_dim=self.input_dim, output_dim=self.output_dim, period=period, hidden_dim=hidden_dim
-        ).to(self.device)
+        # A seed initialises the parameters without touching the caller's global RNG state.
+        with torch.random.fork_rng(devices=[], enabled=seed is not None):
+            if seed is not None:
+                torch.manual_seed(seed)
+            self.hypernetwork = HyperNetwork(
+                input_dim=self.input_dim, output_dim=self.output_dim, period=period, hidden_dim=hidden_dim
+            ).to(self.device)
         self.optimizer = torch.optim.Adam(self.hypernetwork.parameters(), lr=lr)
         self.buffer: list[dict[str, Any]] = []
         self.buffer_size = buffer_size

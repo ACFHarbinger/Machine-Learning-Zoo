@@ -100,6 +100,13 @@ class TestHyperNetworkOptimizer:
             last = opt.train(epochs=1)
         assert first is not None and last is not None and last < first
 
+    def test_seed_leaves_the_global_rng_untouched(self) -> None:
+        torch.manual_seed(123)
+        expected = torch.rand(3)
+        torch.manual_seed(123)
+        HyperNetworkOptimizer(KEYS, constraint_value=1.0, seed=5)
+        torch.testing.assert_close(torch.rand(3), expected)
+
     def test_seeded_training_is_deterministic(self) -> None:
         losses = []
         for _ in range(2):
