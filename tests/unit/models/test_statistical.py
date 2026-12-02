@@ -15,6 +15,7 @@ from scipy.optimize import linear_sum_assignment
 from src.models.mac.linear.linear_regression import LinearRegressionModel
 from src.models.mac.linear.logistic import LogisticRegressionModel
 from src.models.statistical import (
+    AdaptiveConformalRegressor,
     AdaptivePredictionSets,
     BootstrapParticleFilter,
     ConformalizedQuantileRegressor,
@@ -32,7 +33,11 @@ from src.models.statistical import (
     conformal_quantile,
 )
 from src.utils.registry import MODEL_REGISTRY
-from threadpoolctl import threadpool_limits
+
+try:  # Optional: ships with scikit-learn but is not a declared dependency.
+    from threadpoolctl import threadpool_limits
+except ImportError:  # pragma: no cover - depends on the environment
+    threadpool_limits = None
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -40,8 +45,11 @@ def _single_thread():
     """Tiny matrices are dominated by BLAS / intra-op thread start-up on busy many-core hosts; pin to one thread."""
     previous = torch.get_num_threads()
     torch.set_num_threads(1)
-    with threadpool_limits(limits=1):
+    if threadpool_limits is None:
         yield
+    else:
+        with threadpool_limits(limits=1):
+            yield
     torch.set_num_threads(previous)
 
 
@@ -59,6 +67,7 @@ def test_registry_lookup() -> None:
         "split_conformal": SplitConformalRegressor,
         "cqr": ConformalizedQuantileRegressor,
         "aps_classifier": AdaptivePredictionSets,
+        "aci_regressor": AdaptiveConformalRegressor,
     }
     for name, cls in expected.items():
         assert MODEL_REGISTRY.get(name) is cls
@@ -504,14 +513,52 @@ def test_aps_coverage_with_classical_model() -> None:
         coverages.append(np.mean(sets[np.arange(1000), y_te]))
         sizes.append(sets.sum(1).mean())
     mean_cov = float(np.mean(coverages))
+    # Randomised APS has expected coverage in [1 - alpha, 1 - alpha + 1/(n_cal + 1)], i.e. essentially exact, so the
+    # nominal level is checked up to Monte-Carlo error: the standard error of the mean over 20 repeats is ~0.004 and
+    # the 0.01 slack is ~2.5 standard errors.
     assert mean_cov >= 1 - alpha - 0.01, f"APS coverage {mean_cov:.4f}"
     assert mean_cov <= 1 - alpha + 0.03
     assert 1.0 < np.mean(sizes) < k, f"mean set size {np.mean(sizes):.2f}"
-    # Non-randomised APS is conservative.
-    x, y = sample(1000)
-    x_te, y_te = sample(2000)
-    cons = AdaptivePredictionSets(LogisticRegressionModel(), alpha=alpha, seed=0, randomized=False).fit(x, y)
-    assert np.mean(cons.predict_set(x_te)[np.arange(2000), y_te]) >= 1 - alpha - 0.01
+    # Non-randomised APS is conservative: mean coverage meets the nominal level with no slack.
+    cons_cov = []
+    for r in range(5):
+        x, y = sample(1000)
+        x_te, y_te = sample(2000)
+        cons = AdaptivePredictionSets(LogisticRegressionModel(), alpha=alpha, seed=r, randomized=False).fit(x, y)
+        cons_cov.append(np.mean(cons.predict_set(x_te)[np.arange(2000), y_te]))
+    assert np.mean(cons_cov) >= 1 - alpha, f"conservative APS coverage {np.mean(cons_cov):.4f}"
+    assert np.mean(cons_cov) >= mean_cov
+
+
+def test_adaptive_conformal_inference_under_shift() -> None:
+    """ACI keeps long-run miscoverage at alpha on a stream whose noise level triples, where split conformal fails."""
+    alpha, gamma, t_len = 0.1, 0.01, 3000
+    rng = np.random.default_rng(11)
+    x_fit = rng.uniform(0.0, 5.0, size=(1000, 1))
+    y_fit = 2.0 * x_fit[:, 0] + 0.5 * rng.standard_normal(1000)
+    x_s = rng.uniform(0.0, 5.0, size=(t_len, 1))
+    scale = np.where(np.arange(t_len) < 1000, 0.5, 1.5)  # abrupt shift after 1000 steps
+    y_s = 2.0 * x_s[:, 0] + scale * rng.standard_normal(t_len)
+
+    static = SplitConformalRegressor(LinearRegressionModel(), alpha=alpha, seed=0).fit(x_fit, y_fit)
+    lo, hi = static.predict_interval(x_s)
+    static_err = (y_s < lo) | (y_s > hi)
+
+    aci = AdaptiveConformalRegressor(LinearRegressionModel(), alpha=alpha, gamma=gamma, window=500, seed=0)
+    aci.fit(x_fit, y_fit)
+    lo_a, hi_a, err = aci.run_online(x_s, y_s)
+    assert err.shape == (t_len,) and np.all(lo_a <= hi_a)
+    assert np.array_equal(err, (y_s < lo_a) | (y_s > hi_a))
+    # Proposition 4.1 of arXiv:2106.00170 holds deterministically for every sequence.
+    bound = (max(alpha, 1 - alpha) + gamma) / (gamma * t_len)
+    assert abs(err.mean() - alpha) <= bound + 1e-12, f"ACI miscoverage {err.mean():.4f}, bound {bound:.4f}"
+    assert all(-gamma - 1e-12 <= a <= 1 + gamma + 1e-12 for a in aci.alpha_history_)
+    # After the shift, the static intervals badly under-cover while ACI recovers.
+    post = slice(1500, t_len)
+    assert static_err[post].mean() > alpha + 0.2, f"static miscoverage {static_err[post].mean():.4f}"
+    assert abs(err[post].mean() - alpha) <= 0.03, f"ACI post-shift miscoverage {err[post].mean():.4f}"
+    # Without shift (first 1000 steps), ACI behaves like split conformal.
+    assert abs(err[:1000].mean() - alpha) <= 0.04
 
 
 def test_conformal_prefit_and_determinism() -> None:

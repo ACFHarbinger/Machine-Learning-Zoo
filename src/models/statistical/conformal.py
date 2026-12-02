@@ -1,6 +1,6 @@
 """
-Split conformal prediction: absolute-residual regression intervals, conformalized quantile regression (CQR) and
-adaptive prediction sets (APS) for classification.
+Split conformal prediction: absolute-residual regression intervals, conformalized quantile regression (CQR),
+adaptive prediction sets (APS) for classification, and adaptive conformal inference (ACI) under distribution shift.
 
 From "A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification" (2021,
 arXiv:2107.07511):
@@ -15,6 +15,9 @@ arXiv:2107.07511):
 - Adaptive prediction sets (Section 2.1): score = total softmax mass of the classes ranked at or above the true class;
   the randomized variant subtracts ``U * p_y`` with ``U ~ Uniform(0, 1)`` so that coverage is exact rather than
   conservative.
+- Adaptive conformal inference (ACI) for non-exchangeable, drifting data streams, from "Adaptive Conformal Inference
+  Under Distribution Shift" (2021, arXiv:2106.00170), which the Gentle Introduction cites for conformal prediction
+  under distribution shift: an online update of the working level ``alpha_t`` gives long-run coverage ``1 - alpha``.
 
 Wrappers accept any model with ``fit``/``predict`` (regression) or ``fit``/``predict_proba`` (classification),
 including the zoo's ``ClassicalModel`` subclasses (whose ``fit`` returns ``None``, which expose the sklearn estimator
@@ -35,6 +38,7 @@ from ...exceptions import ConfigurationError, DataError, TrainingError
 from ...utils.registry import register_model
 
 __all__ = [
+    "AdaptiveConformalRegressor",
     "AdaptivePredictionSets",
     "ConformalConfig",
     "ConformalizedQuantileRegressor",
@@ -376,3 +380,134 @@ class AdaptivePredictionSets(_SplitBase):
         """Prediction sets as a boolean membership matrix (N, K) in class-index order."""
         q = self._check()
         return self._class_scores(self.predict_proba(x)) <= q
+
+
+@register_model("aci_regressor")
+class AdaptiveConformalRegressor(SplitConformalRegressor):
+    """Adaptive conformal inference (ACI) for regression under distribution shift.
+
+    From "Adaptive Conformal Inference Under Distribution Shift" (NeurIPS 2021, arXiv:2106.00170), Section 2: the
+    data arrive one at a time and need not be exchangeable. At step ``t`` the interval is
+    ``f(x_t) +/- Q_t(1 - alpha_t)``, where ``Q_t`` is the conformal quantile of the stored residual scores (the
+    calibration scores plus, by default, every score observed online, optionally restricted to the last ``window``).
+    After ``y_t`` is revealed, ``err_t = 1{y_t not in C_t}`` and the working level is updated by
+    ``alpha_{t+1} = alpha_t + gamma (alpha - err_t)`` (eq. 2). ``alpha_t <= 0`` gives the whole real line and
+    ``alpha_t >= 1`` the empty set, so ``alpha_t`` stays in ``[-gamma, 1 + gamma]`` and, for any data sequence,
+    ``|mean_t err_t - alpha| <= (max(alpha_1, 1 - alpha_1) + gamma) / (gamma T)`` (Proposition 4.1).
+
+    The model is fitted once (as in :class:`SplitConformalRegressor`); only ``alpha_t`` and the score buffer adapt.
+    """
+
+    def __init__(
+        self,
+        model: Any,
+        alpha: float = 0.1,
+        gamma: float = 0.005,
+        window: int | None = None,
+        calib_size: float = 0.5,
+        seed: int | None = 0,
+        prefit: bool = False,
+    ) -> None:
+        """Initialize the wrapper.
+
+        Args:
+            model: Point regressor with ``fit``/``predict`` (or a ``ClassicalModel``).
+            alpha: Target long-run miscoverage.
+            gamma: Step size of the ``alpha_t`` update (the paper's experiments use 0.005).
+            window: Keep only the most recent ``window`` scores for ``Q_t``; ``None`` keeps all.
+            calib_size: Calibration fraction used by :meth:`fit`.
+            seed: Split seed.
+            prefit: ``model`` is already trained; :meth:`fit` only calibrates.
+
+        Raises:
+            ConfigurationError: If ``gamma <= 0`` or ``window < 1``.
+        """
+        super().__init__(model, alpha=alpha, calib_size=calib_size, seed=seed, prefit=prefit)
+        if gamma <= 0.0:
+            raise ConfigurationError(f"gamma must be positive, got {gamma}")
+        if window is not None and window < 1:
+            raise ConfigurationError(f"window must be >= 1, got {window}")
+        self.gamma = gamma
+        self.window = window
+        self.alpha_t_ = alpha
+        self.alpha_history_: list[float] = []
+        self.errors_: list[bool] = []
+
+    def calibrate(self, x: ArrayLike | Any, y: ArrayLike | Any) -> AdaptiveConformalRegressor:
+        """Initialise the score buffer from calibration data and reset ``alpha_t`` to ``alpha``."""
+        super().calibrate(x, y)
+        self._buffer: list[float] = self.scores_.tolist()
+        self._trim()
+        self.alpha_t_ = self.alpha
+        self.alpha_history_ = []
+        self.errors_ = []
+        return self
+
+    def _trim(self) -> None:
+        if self.window is not None and len(self._buffer) > self.window:
+            del self._buffer[: len(self._buffer) - self.window]
+
+    def current_q_hat(self) -> float:
+        """``Q_t(1 - alpha_t)``: ``+inf`` for ``alpha_t <= 0``, ``-inf`` (empty set) for ``alpha_t >= 1``."""
+        self._check()
+        if self.alpha_t_ <= 0.0:
+            return float("inf")
+        if self.alpha_t_ >= 1.0:
+            return -float("inf")
+        return conformal_quantile(np.asarray(self._buffer), self.alpha_t_)
+
+    def predict_interval(self, x: ArrayLike | Any) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """``(lower, upper)`` at the current working level ``alpha_t`` (no update)."""
+        q = self.current_q_hat()
+        pred = self.predict(x)
+        return pred - q, pred + q
+
+    def update(self, x: ArrayLike | Any, y: ArrayLike | Any) -> NDArray[np.bool_]:
+        """Reveal labels one row at a time: score each row's interval, then update ``alpha_t`` and the buffer.
+
+        Args:
+            x: Inputs (N, D), processed in order.
+            y: Targets (N,).
+
+        Returns:
+            Miscoverage indicators ``err_t`` (N,) of the intervals issued before each label was revealed.
+        """
+        xs, ys = _to_numpy(x), _to_numpy(y).reshape(-1).astype(np.float64)
+        if xs.shape[0] != ys.shape[0]:
+            raise DataError(f"x has {xs.shape[0]} rows but y has {ys.shape[0]}")
+        pred = self.predict(xs)
+        errs = np.empty(ys.shape[0], dtype=bool)
+        for i in range(ys.shape[0]):
+            q = self.current_q_hat()
+            score = abs(ys[i] - pred[i])
+            err = not score <= q
+            errs[i] = err
+            self.alpha_history_.append(self.alpha_t_)
+            self.errors_.append(err)
+            self.alpha_t_ = self.alpha_t_ + self.gamma * (self.alpha - float(err))
+            self._buffer.append(float(score))
+            self._trim()
+        return errs
+
+    def run_online(
+        self, x: ArrayLike | Any, y: ArrayLike | Any
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]]:
+        """Issue an interval for each row, then reveal its label (the ACI protocol).
+
+        Args:
+            x: Inputs (N, D) in time order.
+            y: Targets (N,).
+
+        Returns:
+            ``(lower, upper, err)``, each of length N.
+        """
+        xs, ys = _to_numpy(x), _to_numpy(y).reshape(-1).astype(np.float64)
+        pred = self.predict(xs)
+        lower = np.empty(ys.shape[0])
+        upper = np.empty(ys.shape[0])
+        errs = np.empty(ys.shape[0], dtype=bool)
+        for i in range(ys.shape[0]):
+            q = self.current_q_hat()
+            lower[i], upper[i] = pred[i] - q, pred[i] + q
+            errs[i] = self.update(xs[i : i + 1], ys[i : i + 1])[0]
+        return lower, upper, errs

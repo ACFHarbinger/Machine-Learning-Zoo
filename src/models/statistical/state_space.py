@@ -1,5 +1,5 @@
 """
-State-space models: Kalman filter, Rauch-Tung-Striebel smoother, EM for linear dynamical systems, and the bootstrap
+State-space models: Kalman filter, fixed-interval (RTS) smoother, EM for linear dynamical systems, and the bootstrap
 (sampling-importance-resampling) particle filter for nonlinear / non-Gaussian models.
 
 Model (time index ``t = 1..T``, written 0-based in code)::
@@ -12,8 +12,8 @@ References:
     - "A New Approach to Linear Filtering and Prediction Problems" (J. Basic Eng. 82(1):35-45, 1960,
       DOI 10.1115/1.3662552): predict/update recursion. The covariance update uses the Joseph form
       ``(I - K C) P (I - K C)^T + K R K^T``, which stays symmetric positive semi-definite under round-off.
-    - "Maximum likelihood estimates of the parameters of linear dynamic systems" (AIAA J. 3(8), 1965): the
-      Rauch-Tung-Striebel fixed-interval smoother.
+    - "Maximum likelihood estimates of the parameters of linear dynamic systems" (AIAA J. 3(8), 1965):
+      the fixed-interval (RTS) smoother.
     - "An approach to time series smoothing and forecasting using the EM algorithm" (J. Time Series Analysis
       3(4):253-264, 1982): EM re-estimation of A, C, Q, R and the initial state from smoothed moments.
     - "Novel approach to nonlinear/non-Gaussian Bayesian state estimation" (IEE Proc. F 140(2):107-113, 1993,
@@ -341,7 +341,7 @@ class KalmanFilter(nn.Module):
         return ll if y.dim() == 3 else ll[0]
 
     def rts_smooth(self, y: torch.Tensor, mask: torch.Tensor | None = None) -> KalmanSmootherResult:
-        """Rauch-Tung-Striebel fixed-interval smoother.
+        """Fixed-interval (RTS) smoother.
 
         Args:
             y: Observations (B, T, m) or (T, m).
@@ -412,7 +412,7 @@ class KalmanFilter(nn.Module):
         tol: float = 1e-6,
         learn: Iterable[str] = ("A", "C", "Q", "R", "mu0", "P0"),
     ) -> list[float]:
-        """EM re-estimation (Shumway-Stoffer) of any subset of ``A, C, Q, R, mu0, P0``.
+        """EM re-estimation for linear dynamical systems (1982) of any subset of ``A, C, Q, R, mu0, P0``.
 
         Parameters that are not learned stay fixed and the remaining M-step formulas use their current values, e.g.
         ``Q = mean_t E[(x_{t+1} - A x_t)(x_{t+1} - A x_t)^T]``. Fix ``A`` and ``C`` to make ``Q`` and ``R``

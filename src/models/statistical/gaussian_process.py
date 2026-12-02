@@ -259,7 +259,7 @@ def _lbfgs(params: list[nn.Parameter], objective: Any, max_iter: int) -> None:
 @register_model("gp_regressor")
 class GaussianProcessRegressor(nn.Module):
     """
-    Exact GP regression with Gaussian noise (R&W Algorithm 2.1).
+    Exact GP regression with Gaussian noise (GPML 2006, Algorithm 2.1).
 
     Example::
 
@@ -451,7 +451,7 @@ class GaussianProcessRegressor(nn.Module):
 @register_model("gp_classifier")
 class GaussianProcessClassifier(nn.Module):
     """
-    Binary GP classification with a logistic likelihood and the Laplace approximation (R&W Chapter 3).
+    Binary GP classification with a logistic likelihood and the Laplace approximation (GPML 2006, Chapter 3).
 
     Labels may be any two values; ``classes_`` records them in sorted order (the second is the positive class).
     """
@@ -502,12 +502,17 @@ class GaussianProcessClassifier(nn.Module):
         """``sum_i log sigma(y_i f_i)`` for ``y = 2 t - 1`` (eq. 3.15)."""
         return torch.nn.functional.logsigmoid((2.0 * t - 1.0) * f).sum()
 
+    def _newton_objective(self, t: torch.Tensor, a: torch.Tensor, f: torch.Tensor) -> float:
+        """``Psi(f) = -a^T f / 2 + log p(t | f)`` with ``f = K a`` (Algorithm 3.1, line 7)."""
+        return float(-0.5 * (a * f).sum() + self._log_lik(t, f))
+
     def _find_mode(self, k: torch.Tensor, t: torch.Tensor, f0: torch.Tensor | None) -> torch.Tensor:
         """Algorithm 3.1: Newton iterations for the posterior mode ``f_hat`` (no autograd)."""
         n = k.shape[0]
         eye = torch.eye(n, dtype=k.dtype)
         f = torch.zeros(n, dtype=k.dtype) if f0 is None else f0.clone()
         prev = -float("inf")
+        a_prev = torch.zeros(n, dtype=k.dtype)  # Only read after the first accepted step, when f = K a_prev.
         for _ in range(self.newton_max_iter):
             pi = torch.sigmoid(f)
             w = pi * (1.0 - pi)
@@ -517,12 +522,18 @@ class GaussianProcessClassifier(nn.Module):
             c = torch.cholesky_solve((sw * (k @ b)).unsqueeze(-1), chol).squeeze(-1)
             a = b - sw * c
             f_new = k @ a
-            obj = float(-0.5 * (a * f_new).sum() + self._log_lik(t, f_new))
-            if obj < prev:  # Rare overshoot: halve the step (the objective is concave, so this terminates).
-                f_new = 0.5 * (f + f_new)
-                obj = prev
+            obj = self._newton_objective(t, a, f_new)
+            halvings = 0
+            while obj < prev and halvings < 30:
+                # Rare overshoot: halve the step in ``a`` (f = K a stays consistent) until the concave objective
+                # improves, then keep iterating Newton from there.
+                a = 0.5 * (a + a_prev)
+                f_new = k @ a
+                obj = self._newton_objective(t, a, f_new)
+                halvings += 1
             f = f_new
-            if obj - prev < self.newton_tol:
+            a_prev = a
+            if abs(obj - prev) < self.newton_tol:
                 break
             prev = obj
         return f

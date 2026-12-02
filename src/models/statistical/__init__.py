@@ -18,12 +18,14 @@ Registry name               Class
 ``split_conformal``         :class:`SplitConformalRegressor`
 ``cqr``                     :class:`ConformalizedQuantileRegressor`
 ``aps_classifier``          :class:`AdaptivePredictionSets`
+``aci_regressor``           :class:`AdaptiveConformalRegressor`
 ==========================  ==================================================================
 """
 
 from __future__ import annotations
 
 from .conformal import (
+    AdaptiveConformalRegressor,
     AdaptivePredictionSets,
     ConformalConfig,
     ConformalizedQuantileRegressor,
@@ -51,6 +53,7 @@ from .state_space import (
 )
 
 __all__ = [
+    "AdaptiveConformalRegressor",
     "AdaptivePredictionSets",
     "BootstrapParticleFilter",
     "CRFConfig",

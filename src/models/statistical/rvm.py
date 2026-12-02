@@ -17,6 +17,11 @@ independent zero-mean Gaussian prior on every weight whose precision ``alpha_i``
   eq. 16 using ``mu = w_MP``.
 
 Implemented with numpy in float64.
+
+Stopping rule: besides the change in ``log alpha`` over retained bases, the loop also stops when the posterior mean
+weights change by less than ``tol`` relative to their largest magnitude. This second test is an addition to the
+reference: the precisions of bases that are about to be pruned keep growing geometrically, so a ``log alpha``-only
+test rarely triggers before ``max_iter`` even after the fitted function has stopped changing.
 """
 
 from __future__ import annotations
@@ -208,7 +213,7 @@ def _weights_converged(
 
 @register_model("rvm_regressor")
 class RVMRegressor(_RVMBase):
-    """Sparse Bayesian kernel regression (Tipping 2001, Section 2)."""
+    """Sparse Bayesian kernel regression (JMLR 1, 2001, Section 2)."""
 
     def fit(self, x: ArrayLike | Any, y: ArrayLike | Any) -> RVMRegressor:
         """Run type-II maximum-likelihood re-estimation of ``alpha`` and ``beta``.

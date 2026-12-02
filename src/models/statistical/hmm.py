@@ -214,7 +214,7 @@ class HiddenMarkovModel(nn.Module):
 
     # ------------------------------------------------------------------ inference
     def _forward_pass(self, log_b: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Forward recursion (Rabiner eqs. 19-21) in log space; padded steps carry alpha forward unchanged."""
+        """Forward recursion (DOI 10.1109/5.18626, eqs. 19-21) in log space; padded steps carry alpha forward unchanged."""
         log_a = self.log_transition
         alphas = [self.log_start + log_b[:, 0]]
         for t in range(1, log_b.shape[1]):
@@ -225,7 +225,7 @@ class HiddenMarkovModel(nn.Module):
         return log_alpha, torch.logsumexp(log_alpha[:, -1], dim=-1)
 
     def _backward_pass(self, log_b: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        """Backward recursion (Rabiner eqs. 24-25) in log space; ``beta = 1`` from the last valid step on."""
+        """Backward recursion (DOI 10.1109/5.18626, eqs. 24-25) in log space; ``beta = 1`` from the last valid step on."""
         log_a = self.log_transition
         steps = log_b.shape[1]
         betas = [torch.zeros_like(log_b[:, -1])]
@@ -279,7 +279,7 @@ class HiddenMarkovModel(nn.Module):
         return loglik if batched else loglik[0]
 
     def posterior_marginals(self, obs: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
-        """Posterior state probabilities ``gamma_t(i) = P(q_t = i | O)`` (Rabiner eq. 27).
+        """Posterior state probabilities ``gamma_t(i) = P(q_t = i | O)`` (DOI 10.1109/5.18626, eq. 27).
 
         Args:
             obs: Observations, see class docstring.
@@ -293,7 +293,7 @@ class HiddenMarkovModel(nn.Module):
         return gamma if batched else gamma[0]
 
     def viterbi(self, obs: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
-        """Most likely state path (Rabiner eqs. 32-35) in log space.
+        """Most likely state path (DOI 10.1109/5.18626, eqs. 32-35) in log space.
 
         Args:
             obs: Observations, see class docstring.
@@ -380,7 +380,7 @@ class HiddenMarkovModel(nn.Module):
         init: Literal["kmeans", "random", "none"] = "kmeans",
         seed: int | None = None,
     ) -> HiddenMarkovModel:
-        """Baum-Welch (EM) re-estimation (Rabiner eqs. 40a-40c; Gaussian M-step from Section IV-D).
+        """Baum-Welch (EM) re-estimation (DOI 10.1109/5.18626, eqs. 40a-40c; Gaussian M-step from Section IV-D).
 
         Args:
             obs: Observations, see class docstring.
