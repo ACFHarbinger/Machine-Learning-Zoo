@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import math
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -12,6 +14,7 @@ from src.models.nco import load_all
 from src.models.nco.common import check_policy_output
 from src.models.nco.common.autoregressive import AutoregressivePolicy
 from src.models.nco.moe import DEFAULT_MOE_KWARGS, MoEPolicy, MoETemporalAMPolicy
+from src.models.nco.subnets.decoders.glimpse_pointer import GlimpsePointerDecoder
 from src.models.nco.subnets.encoders.moe import MoEGraphAttentionEncoder
 from src.models.nco.subnets.modules.moe_dispatcher import SparseDispatcher
 from src.models.nco.subnets.modules.moe_feed_forward import MoEFeedForward
@@ -91,6 +94,19 @@ def test_moe_shapes_aux_loss_and_gate_gradient() -> None:
     (out.sum() + moe.aux_loss).backward()
     assert moe.w_gate.grad is not None and moe.w_gate.grad.abs().sum() > 0
     assert moe.w_noise.grad is not None and moe.w_noise.grad.abs().sum() > 0
+
+
+def test_moe_aux_loss_is_detached_without_coefficient() -> None:
+    torch.manual_seed(0)
+    moe = MoE(input_size=8, output_size=6, num_experts=4, k=2)
+    moe.train()
+    moe(torch.randn(5, 8))
+    assert moe.aux_loss.grad_fn is None
+    moe(torch.randn(5, 8), loss_coef=0.5)
+    assert moe.aux_loss.grad_fn is not None
+    clone = copy.deepcopy(moe)  # a graph-attached aux_loss must not break copying
+    assert clone.aux_loss.grad_fn is None
+    torch.testing.assert_close(clone.aux_loss, moe.aux_loss.detach())
 
 
 def test_moe_rejects_k_above_num_experts() -> None:
@@ -185,6 +201,72 @@ def test_seeded_determinism(kind: str) -> None:
         outs.append(policy(env.reset(instances), env, strategy="sampling"))
     assert torch.equal(outs[0]["actions"], outs[1]["actions"])
     torch.testing.assert_close(outs[0]["log_likelihood"], outs[1]["log_likelihood"])
+
+
+@pytest.mark.parametrize("kind", sorted(POLICIES))
+def test_policy_deepcopies_after_training_mode_forward(kind: str) -> None:
+    env = get_env("cvrp", num_loc=NUM_LOC, seed=0)
+    instances = env.generator(batch_size=[BATCH])
+    policy = POLICIES[kind]("cvrp", 0)
+    policy.train()
+    out = policy(env.reset(instances), env, strategy="sampling")
+    clone = copy.deepcopy(policy)  # what RolloutBaseline.setup, EMA copies and snapshots do
+    out["log_likelihood"].sum().backward()  # the original graph is still usable
+    clone.eval()
+    policy.eval()
+    a = policy(env.reset(instances), env, strategy="greedy")
+    b = clone(env.reset(instances), env, strategy="greedy")
+    assert torch.equal(a["actions"], b["actions"])
+
+
+def _reference_one_to_many_logits(
+    query: torch.Tensor,
+    glimpse_k: torch.Tensor,
+    glimpse_v: torch.Tensor,
+    logit_k: torch.Tensor,
+    blocked: torch.Tensor,
+    n_heads: int,
+    tanh_clipping: float,
+) -> torch.Tensor:
+    """Independent re-statement of upstream's glimpse logits (head-split keys, mean over heads, tanh clip)."""
+    batch, steps, embed_dim = query.shape
+    d = embed_dim // n_heads
+
+    def heads(x: torch.Tensor) -> torch.Tensor:
+        return x.view(x.size(0), x.size(1), n_heads, d).transpose(1, 2)
+
+    scores = torch.matmul(heads(query), heads(glimpse_k).transpose(-2, -1)) / math.sqrt(d)
+    scores = scores.masked_fill(blocked.unsqueeze(1).unsqueeze(1), -math.inf)
+    glimpse = torch.matmul(torch.softmax(scores, dim=-1), heads(glimpse_v))
+    glimpse = glimpse.transpose(1, 2).reshape(batch, steps, embed_dim)
+    q_final = glimpse.view(batch, steps, n_heads, d).transpose(1, 2)
+    logits = (torch.matmul(q_final, heads(logit_k).transpose(-2, -1)) / math.sqrt(d)).mean(dim=1)
+    return (torch.tanh(logits) * tanh_clipping).squeeze(1)
+
+
+@pytest.mark.parametrize("env_name", ["tsp", "cvrp"])
+def test_glimpse_decoder_matches_upstream_head_averaged_logits(env_name: str) -> None:
+    torch.manual_seed(0)
+    env = get_env(env_name, num_loc=NUM_LOC, seed=0)
+    td = env.reset(env.generator(batch_size=[BATCH]))
+    td["action_mask"][:, 2] = False  # extra infeasible node so the inner mask matters
+    decoder = GlimpsePointerDecoder(env_name, embed_dim=16, n_heads=4)
+    node_embeddings = torch.randn(BATCH, NUM_LOC + 1, 16)
+    td, env, cache = decoder.pre_decoder_hook(td, env, node_embeddings)
+    logits, mask = decoder(td, cache)
+    query = decoder.project_step_context(decoder.context_embedding(node_embeddings, td))
+    glimpse_k, glimpse_v, logit_k = decoder.project_node_embeddings(node_embeddings).chunk(3, dim=-1)
+    expected = _reference_one_to_many_logits(query, glimpse_k, glimpse_v, logit_k, ~mask, 4, decoder.tanh_clipping)
+    torch.testing.assert_close(logits[mask], expected[mask])
+    # TSP's context is the bare current node, so the learned query projection of upstream's fallback is used;
+    # the CVRP context projects its state features itself.
+    assert isinstance(decoder.project_step_context, torch.nn.Linear) == (env_name == "tsp")
+    assert not hasattr(decoder, "project_out")
+
+
+def test_glimpse_decoder_rejects_indivisible_heads() -> None:
+    with pytest.raises(ConfigurationError):
+        GlimpsePointerDecoder("tsp", embed_dim=10, n_heads=4)
 
 
 def test_registry_lookup_after_load_all() -> None:

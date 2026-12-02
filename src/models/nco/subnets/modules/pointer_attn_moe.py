@@ -8,7 +8,9 @@ of the query over the node keys is passed through a :class:`~src.models.nco.subn
 Mask convention change: upstream passed its mask straight to its attention module (True = blocked there) while its
 docstring said True = valid. Here ``attn_mask`` uses **True = feasible** (the env convention) and is inverted for
 the zoo :class:`~src.models.attention.multi_head_attention.MultiHeadAttention` (True = blocked). The NaN check
-raises :class:`~src.exceptions.EnvironmentError` instead of an ``assert``.
+raises :class:`~src.exceptions.EnvironmentError` instead of an ``assert``. With ``mask_inner=False`` no mask reaches
+the glimpse attention at all (upstream still passed its unexpanded mask there, which made the flag only control the
+expansion); the port reads the flag literally, as the glimpse decoder does.
 
 Attributes:
     PointerAttnMoE: Glimpse attention + MoE projection + pointer logits.

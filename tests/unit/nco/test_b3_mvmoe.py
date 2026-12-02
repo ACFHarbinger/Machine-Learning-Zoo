@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import pytest
 import torch
 from src.envs.routing import get_env
+from src.exceptions import ConfigurationError
 from src.models.nco.moe import MoEPolicy
 from src.models.nco.subnets.modules.moe_layer import MoE
 from src.pipeline.nco import get_algorithm, list_algorithms, load_all
@@ -66,6 +67,21 @@ def test_pomo_uses_one_rollout_per_start_with_zero_mean_advantage() -> None:
     assert out["num_starts"] == NUM_LOC and out["reward"].shape == (BATCH * NUM_LOC,)
     _, metrics = algo.calculate_loss(td, out)
     assert abs(float(metrics["advantage"])) < 1e-4
+
+
+def test_rollout_baseline_setup_after_a_train_step() -> None:
+    env = get_env("tsp", num_loc=6, seed=0)
+    torch.manual_seed(0)
+    algo = MVMoE_AM(env, policy_kwargs=POLICY_KWARGS, seed=0)
+    algo.train_step(env.generator(batch_size=[BATCH]))
+    algo.baseline.setup(algo.policy)  # deep-copies the policy right after a training-mode forward
+
+
+def test_pomo_rejects_another_baseline() -> None:
+    env = get_env("tsp", num_loc=NUM_LOC, seed=0)
+    with pytest.raises(ConfigurationError):
+        MVMoE_POMO(env, policy_kwargs=POLICY_KWARGS, baseline="rollout")
+    assert isinstance(MVMoE_POMO(env, policy_kwargs=POLICY_KWARGS, baseline="pomo").baseline, POMOBaseline)
 
 
 def test_mvmoe_am_fit_with_rollout_baseline() -> None:

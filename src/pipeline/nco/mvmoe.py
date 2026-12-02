@@ -39,6 +39,7 @@ from typing import Any
 
 from torch import nn
 
+from ...exceptions import ConfigurationError
 from ...models.nco.moe import DEFAULT_MOE_KWARGS, MoEPolicy
 from .registry import register_nco_algorithm
 from .reinforce import REINFORCE
@@ -134,8 +135,14 @@ class MVMoE_POMO(REINFORCE):
             num_encoder_layers: Encoder layers of the default policy (MVMoE: 6).
             normalization: Encoder normalization of the default policy (MVMoE: instance).
             policy_kwargs: Overrides of the default policy's constructor arguments.
-            kwargs: Passed to :class:`REINFORCE` (a ``baseline`` entry is replaced by ``"pomo"``).
+            kwargs: Passed to :class:`REINFORCE`. The baseline is always ``"pomo"``.
+
+        Raises:
+            ConfigurationError: If ``kwargs`` names a baseline other than ``"pomo"``.
         """
+        baseline = kwargs.get("baseline")
+        if baseline is not None and baseline != "pomo":
+            raise ConfigurationError(f"MVMoE_POMO always uses the 'pomo' baseline, got baseline={baseline!r}")
         self.moe_kwargs = copy.deepcopy(moe_kwargs if moe_kwargs is not None else DEFAULT_MOE_KWARGS)
         self.num_augment = num_augment
         self.augment_fn = augment_fn

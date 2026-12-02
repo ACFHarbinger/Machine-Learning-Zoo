@@ -8,7 +8,10 @@ Kept from upstream: the softmax is applied to the (noisy) gate logits *before* t
 kept gates are renormalised; the load estimate of the balancing loss uses the clean logits against thresholds
 taken from those softmaxed values. Interface change: upstream computed the load-balancing loss and discarded it;
 here it is kept in :attr:`MoE.aux_loss` (scaled by ``loss_coef``, default 0) so a caller can add it to its loss.
-Nothing in the port adds it automatically, which matches upstream training.
+Nothing in the port adds it automatically, which matches upstream training. With ``loss_coef == 0`` the stored
+value is detached; with a nonzero coefficient it stays attached to the autograd graph until the next forward pass.
+Pickling and ``copy.deepcopy`` (rollout baselines, EMA copies, snapshots) always see a detached ``aux_loss``, so a
+module that has just run a training forward can still be copied.
 
 Attributes:
     MoE: Mixture-of-experts layer.
@@ -44,7 +47,7 @@ class MoE(nn.Module):
         w_gate: Gate weights ``[input_size, num_experts]`` (zero-initialised, as upstream).
         w_noise: Noise-scale weights ``[input_size, num_experts]``.
         aux_loss: Load-balancing loss of the last forward pass (``loss_coef`` times the squared coefficients of
-            variation of expert importance and load).
+            variation of expert importance and load). Attached to the graph only when ``loss_coef != 0``.
     """
 
     mean: torch.Tensor
@@ -119,6 +122,18 @@ class MoE(nn.Module):
         self.register_buffer("mean", torch.tensor([0.0]))
         self.register_buffer("std", torch.tensor([1.0]))
         self.aux_loss: torch.Tensor = torch.zeros(())
+
+    def __getstate__(self) -> dict[str, Any]:
+        """State for pickling and ``copy.deepcopy`` with :attr:`aux_loss` detached from the autograd graph.
+
+        Returns:
+            A shallow copy of ``__dict__``.
+        """
+        state = self.__dict__.copy()
+        aux_loss = state.get("aux_loss")
+        if isinstance(aux_loss, torch.Tensor):
+            state["aux_loss"] = aux_loss.detach()
+        return state
 
     @staticmethod
     def cv_squared(x: torch.Tensor) -> torch.Tensor:
@@ -231,7 +246,10 @@ class MoE(nn.Module):
         flat = x.reshape(-1, self.input_size)
         gates, load = self.noisy_top_k_gating(flat, self.training)
         importance = gates.sum(0)
-        self.aux_loss = (self.cv_squared(importance) + self.cv_squared(load)) * loss_coef
+        aux_loss = (self.cv_squared(importance) + self.cv_squared(load)) * loss_coef
+        # Keep the graph only when a caller may back-propagate the loss; a graph tensor on the module would otherwise
+        # pin the last forward's graph in memory and break copy.deepcopy.
+        self.aux_loss = aux_loss if loss_coef != 0 else aux_loss.detach()
         dispatcher = SparseDispatcher(self.num_experts, gates)
         expert_inputs = dispatcher.dispatch(flat)
         expert_outputs = [self.experts[i](expert_inputs[i]) for i in range(self.num_experts)]

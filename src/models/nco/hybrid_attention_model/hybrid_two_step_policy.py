@@ -12,6 +12,12 @@ encoded once by an attention encoder; then
 selection), so REINFORCE trains the operator scheduler and the encoder; the router's choice carries no
 log-probability, as upstream. The reward is the environment reward of the final tour.
 
+**Reduced port.** This is the policy's framework, not the full upstream model: with the default arguments the
+router has a single output (``"random"``), so stage 1 is not a learned choice, only 3 of upstream's 22 operators are
+available, and only TSP is supported. The full model needs a follow-up port of WSmart-Route
+``logic/src/policies/vectorized/routing`` (the HGS / ALNS / neural-ACO tour solvers, the remaining operators and the
+removed-node buffer); pass those as ``init_solvers`` / ``operators`` once ported.
+
 Differences from upstream:
 
 * Upstream's initial solvers (vectorised HGS, ALNS and a neural ACO policy) and 19 of its 22 operators are not
@@ -78,7 +84,9 @@ def random_init_solver(
     """
     locs = cast(torch.Tensor, td["locs"])
     batch, num_nodes = locs.shape[0], locs.shape[1]
-    keys = torch.rand(batch, num_nodes - 1, generator=generator, device=locs.device)
+    # Draw on the generator's own device (a CPU generator cannot fill a CUDA tensor), then move.
+    draw_device = generator.device if generator is not None else locs.device
+    keys = torch.rand(batch, num_nodes - 1, generator=generator, device=draw_device).to(locs.device)
     perm = keys.argsort(dim=-1) + 1
     depot = torch.zeros(batch, 1, dtype=torch.long, device=locs.device)
     return torch.cat([depot, perm, depot], dim=1)
