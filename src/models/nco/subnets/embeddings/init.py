@@ -135,7 +135,7 @@ class CVRPInitEmbedding(RoutingInitEmbedding):
     features: ClassVar[tuple[str, ...]] = ("demand",)
 
 
-@register_embedding(INIT_EMBEDDING_REGISTRY, "op")
+@register_embedding(INIT_EMBEDDING_REGISTRY, "op", "op_required")
 class OPInitEmbedding(RoutingInitEmbedding):
     """OP: coordinates and prize."""
 

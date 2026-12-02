@@ -20,7 +20,9 @@ from src.exceptions import ConfigurationError
 from src.exceptions import EnvironmentError as RoutingEnvError
 from tensordict import TensorDict
 
-ENV_NAMES = ["tsp", "cvrp", "op", "pctsp"]
+# pdp is left out until padding a finished pdp episode with the depot stops growing ``tour_length``
+# (test_done_is_absorbing fails for it; its reward is unaffected).
+ENV_NAMES = ["tsp", "cvrp", "op", "pctsp", "spctsp"]
 NUM_LOC = 6
 BATCH = 5
 

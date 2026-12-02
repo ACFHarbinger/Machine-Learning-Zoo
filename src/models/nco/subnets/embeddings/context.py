@@ -350,7 +350,7 @@ class CVRPContextEmbedder(RoutingContextEmbedder):
         return remaining_capacity(td)
 
 
-@register_embedding(CONTEXT_EMBEDDING_REGISTRY, "op")
+@register_embedding(CONTEXT_EMBEDDING_REGISTRY, "op", "op_required")
 class OPContextEmbedder(RoutingContextEmbedder):
     """OP: current node embedding and remaining length budget."""
 

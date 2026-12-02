@@ -156,7 +156,7 @@ class CVRPState(_ScalarState):
         return remaining_capacity(td)
 
 
-@register_embedding(STATE_EMBEDDING_REGISTRY, "op")
+@register_embedding(STATE_EMBEDDING_REGISTRY, "op", "op_required")
 class OPState(_ScalarState):
     """OP: remaining length budget."""
 

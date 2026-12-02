@@ -112,6 +112,11 @@ class HelperModelType(Enum):
     GMM = "gmm"
     EM = "em"
     KMEDIANS = "kmedians"
+    SPECTRAL_CLUSTERING = "spectral_clustering"
+    AFFINITY_PROPAGATION = "affinity_propagation"
+    GROWING_NEURAL_GAS = "growing_neural_gas"
+    FUZZY_ART = "fuzzy_art"
+    FUZZY_ARTMAP = "fuzzy_artmap"
     # Dimensionality Reduction
     PCA = "pca"
     TSNE = "tsne"
@@ -125,6 +130,9 @@ class HelperModelType(Enum):
     QDA = "qda"
     FDA = "fda"
     UMAP = "umap"
+    NMF = "nmf"
+    ISOMAP = "isomap"
+    LLE = "lle"
     # Association Rule Learning
     APRIORI = "apriori"
     FPGROWTH = "fpgrowth"

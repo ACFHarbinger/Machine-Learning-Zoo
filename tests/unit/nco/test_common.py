@@ -48,7 +48,7 @@ from tensordict import TensorDict
 
 from .tiny_models import EMBED_DIM, tiny_heatmap_policy, tiny_policy
 
-ENV_NAMES = ["tsp", "cvrp", "op", "pctsp"]
+ENV_NAMES = ["tsp", "cvrp", "op", "pctsp", "pdp", "spctsp"]
 NUM_LOC = 6
 BATCH = 4
 

@@ -8,6 +8,8 @@ Attributes:
     ActivationFunction, Normalization, FeedForward: Basic layers.
     MultiHeadAttention: Zoo self-attention (``forward(q, h=None, mask=None)``, mask True = blocked).
     MultiHeadCrossAttention: Cross-attention (mask True = blocked).
+    MultiHeadFlashAttention: SDPA multi-head attention (mask True = blocked).
+    SparseDispatcher, MoE, MoEFeedForward, PointerAttnMoE: Sparsely-gated mixture of experts.
     SkipConnection, StaticHyperConnection, DynamicHyperConnection, get_connection_module: Connections.
     GraphConvolution, GatedGraphConvolution, EfficientGraphConvolution: Graph layers (plain torch).
     MessagePassingLayer, MPNNEncoder: Message passing with edge updates (plain torch).
@@ -31,11 +33,16 @@ from .connections import (
 from .cross_attention import MultiHeadCrossAttention
 from .efficient_graph_convolution import EGC_AGGREGATORS, EfficientGraphConvolution, gcn_norm
 from .feed_forward import FeedForward
+from .flash_attention import MultiHeadFlashAttention
 from .gated_graph_convolution import GatedGraphConvolution
 from .graph_convolution import GraphConvolution
 from .graph_ops import GraphBatch, get_distance_matrix, get_full_graph_edge_index, scatter_reduce_rows, sparsify_graph
+from .moe_dispatcher import SparseDispatcher
+from .moe_feed_forward import MoEFeedForward
+from .moe_layer import MoE
 from .mpnn import MessagePassingLayer, MPNNEncoder
 from .normalization import Normalization
+from .pointer_attn_moe import PointerAttnMoE
 
 __all__ = [
     "CONNECTION_TYPES",
@@ -51,11 +58,16 @@ __all__ = [
     "GraphConvolution",
     "MPNNEncoder",
     "MessagePassingLayer",
+    "MoE",
+    "MoEFeedForward",
     "MultiHeadAttention",
     "MultiHeadCrossAttention",
+    "MultiHeadFlashAttention",
     "Normalization",
     "NormalizationConfig",
+    "PointerAttnMoE",
     "SkipConnection",
+    "SparseDispatcher",
     "StaticHyperConnection",
     "SubproblemAdapter",
     "SubproblemMapping",

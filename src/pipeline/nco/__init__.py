@@ -12,6 +12,9 @@ Attributes:
     RewardScaler, BatchRewardScaler: Advantage scaling.
     evaluate_policy, optimality_gap: Evaluation.
     load_all, get_algorithm, list_algorithms: Algorithm discovery.
+    GFACS, A2C, ImitationLearning, AdaptiveImitation, ClippedSurrogateTrainer, DRGRPO, GSPO, SAPO, GDPO:
+        Further trainers (also reachable through :func:`get_algorithm`).
+    PBRSShaper, PBRSMixin: Potential-based reward shaping.
 
 Example:
     >>> from src.pipeline.nco import REINFORCE
@@ -27,6 +30,8 @@ import pkgutil
 from typing import Any
 
 from ...exceptions import ConfigurationError
+from .a2c import A2C
+from .adaptive_imitation import AdaptiveImitation
 from .baselines import (
     Baseline,
     CriticBaseline,
@@ -39,13 +44,21 @@ from .baselines import (
     WarmupBaseline,
     get_baseline,
 )
+from .clipped_surrogate import ClippedSurrogateTrainer
 from .data import BaselineDataset, TensorDictDataset, iterate_batches
+from .dr_grpo import DRGRPO
 from .epoch import compute_validation_metrics, prepare_epoch, regenerate_dataset
 from .evaluate import EVAL_STRATEGIES, evaluate_policy, optimality_gap
+from .gdpo import GDPO
+from .gfacs import GFACS, log_pb_uniform
+from .gspo import GSPO
+from .imitation import ImitationLearning
 from .optim import build_lr_scheduler, build_optimizer
+from .pbrs import PBRSMixin, PBRSShaper
 from .registry import NCO_ALGORITHM_REGISTRY, NCO_BASELINE_REGISTRY, register_nco_algorithm, register_nco_baseline
 from .reinforce import REINFORCE, align_baseline
 from .reward_scaler import BatchRewardScaler, RewardScaler
+from .sapo import SAPO
 
 logger = logging.getLogger(__name__)
 
@@ -102,17 +115,28 @@ def get_algorithm(name: str, **kwargs: Any) -> Any:
 
 
 __all__ = [
+    "A2C",
+    "DRGRPO",
     "EVAL_STRATEGIES",
+    "GDPO",
+    "GFACS",
+    "GSPO",
     "NCO_ALGORITHM_REGISTRY",
     "NCO_BASELINE_REGISTRY",
     "REINFORCE",
+    "SAPO",
+    "AdaptiveImitation",
     "Baseline",
     "BaselineDataset",
     "BatchRewardScaler",
+    "ClippedSurrogateTrainer",
     "CriticBaseline",
     "ExponentialBaseline",
+    "ImitationLearning",
     "MeanBaseline",
     "NoBaseline",
+    "PBRSMixin",
+    "PBRSShaper",
     "POMOBaseline",
     "RewardScaler",
     "RolloutBaseline",
@@ -129,6 +153,7 @@ __all__ = [
     "iterate_batches",
     "list_algorithms",
     "load_all",
+    "log_pb_uniform",
     "optimality_gap",
     "prepare_epoch",
     "regenerate_dataset",

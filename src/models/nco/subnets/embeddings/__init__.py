@@ -6,10 +6,10 @@ family has a registry and a builder:
 ==========================  =============================  =========================================
 family                      builder                        registered names
 ==========================  =============================  =========================================
-init (node) embeddings      :func:`get_init_embedding`     tsp, cvrp, op, pctsp
-context embedders           :func:`get_context_embedding`  tsp, cvrp, op, pctsp
-state embeddings            :func:`get_state_embedding`    tsp, cvrp, op, pctsp
-edge embeddings             :func:`get_edge_embedding`     tsp, cvrp, op, pctsp, none
+init (node) embeddings      :func:`get_init_embedding`     tsp, cvrp, op, pctsp, pdp, spctsp, op_required
+context embedders           :func:`get_context_embedding`  tsp, cvrp, op, pctsp, pdp, spctsp, op_required
+state embeddings            :func:`get_state_embedding`    tsp, cvrp, op, pctsp, pdp, spctsp, op_required
+edge embeddings             :func:`get_edge_embedding`     tsp, cvrp, op, pctsp, pdp, spctsp, op_required, none
 dynamic key/value updates   :func:`get_dynamic_embedding`  static, dynamic
 positional embeddings       :func:`pos_init_embedding`     APE, CPE
 ==========================  =============================  =========================================
@@ -27,6 +27,7 @@ from typing import Any
 
 from torch import nn
 
+from . import pdp_spctsp as pdp_spctsp  # registers the pdp/spctsp embeddings
 from .context import (
     ContextEmbedder,
     CVRPContextEmbedder,

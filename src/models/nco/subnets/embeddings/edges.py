@@ -109,7 +109,7 @@ class EdgeEmbedding(nn.Module):
         return graph
 
 
-@register_embedding(EDGE_EMBEDDING_REGISTRY, "tsp", "cvrp", "op", "pctsp")
+@register_embedding(EDGE_EMBEDDING_REGISTRY, "tsp", "cvrp", "op", "pctsp", "op_required")
 class TSPEdgeEmbedding(EdgeEmbedding):
     """Distance-graph edge embedding (used for every Euclidean routing problem)."""
 
