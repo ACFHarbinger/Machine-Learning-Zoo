@@ -3,6 +3,8 @@
 Dimensionality reduction models for NGLab.
 """
 
+from __future__ import annotations
+
 from typing import Any
 
 import numpy as np
@@ -15,10 +17,13 @@ from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
 from sklearn.linear_model import LinearRegression
 from sklearn.manifold import MDS
 
+from ...utils.registry import register_model
 from ..mac.base import ClassicalModel
 from ..mac.linear import MARSModel
 from .dimensionality_reduction.lda import LDAAlgorithm
+from .dimensionality_reduction.manifold import IsomapAlgorithm, LLEAlgorithm
 from .dimensionality_reduction.mda import MDAAlgorithm
+from .dimensionality_reduction.nmf import NMFAlgorithm
 from .dimensionality_reduction.pca import PCAAlgorithm
 from .dimensionality_reduction.sammon import SammonMappingAlgorithm
 from .dimensionality_reduction.tsne import TSNEAlgorithm
@@ -122,7 +127,7 @@ class PCRModel(DimReductionModel):
         self.reg = LinearRegression()
         self.model = self.pca  # For transform
 
-    def fit(self, X: torch.Tensor, y: torch.Tensor | None = None) -> None:  # noqa: N803
+    def fit(self, X: torch.Tensor, y: torch.Tensor | None = None) -> None:
         """Fit the PCR model."""
         X_np = X.detach().cpu().numpy() if isinstance(X, torch.Tensor) else X
         self.pca.fit(X_np)
@@ -256,7 +261,7 @@ class FDAModel(DimReductionModel):
         self._is_fitted = False
         self.classes_: np.ndarray[Any, Any] | None = None
 
-    def fit(self, X: torch.Tensor, y: torch.Tensor | None = None) -> None:  # noqa: N803
+    def fit(self, X: torch.Tensor, y: torch.Tensor | None = None) -> None:
         """Fit the FDA model."""
         # 1. Prepare Data
         X_np = X.detach().cpu().numpy() if isinstance(X, torch.Tensor) else X
@@ -318,7 +323,7 @@ class FDAModel(DimReductionModel):
         self.lda.fit(X_fitted, y_np)
         self._is_fitted = True
 
-    def transform(self, X: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:  # noqa: N803
+    def transform(self, X: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
         """Apply dimensionality reduction/transformation."""
         # Transform X -> MARS features -> LDA -> Low Dim
         preds = []
@@ -408,3 +413,52 @@ class UMAPModel(DimReductionModel):
                 "Warning: umap-learn not installed. Using PCA as fallback for UMAPModel."
             )
             self.model = PCA(n_components=n_components)
+
+
+@register_model("nmf")
+class NMFModel(DimReductionModel):
+    """Non-negative Matrix Factorization wrapper; ``forward`` returns the non-negative codes ``W``."""
+
+    def __init__(self, n_components: int = 2, loss: str = "frobenius", **kwargs: Any) -> None:
+        """Initialise NMFModel.
+
+        Args:
+            n_components: Rank of the factorisation.
+            loss: ``"frobenius"`` or ``"kl"``.
+            **kwargs: Forwarded to :class:`NMFAlgorithm` (``l1_w``, ``l1_h``, ``max_iter``, ``tol``, ``init``,
+                ``random_state``).
+        """
+        super().__init__()
+        self.model = NMFAlgorithm(n_components=n_components, loss=loss, **kwargs)  # type: ignore[arg-type]
+
+
+@register_model("isomap")
+class IsomapModel(DimReductionModel):
+    """Isomap wrapper; ``forward`` embeds new points with the geodesic out-of-sample MDS formula."""
+
+    def __init__(self, n_components: int = 2, n_neighbors: int = 10, **kwargs: Any) -> None:
+        """Initialise IsomapModel.
+
+        Args:
+            n_components: Embedding dimension.
+            n_neighbors: Neighbours per point in the K-Isomap graph.
+            **kwargs: Forwarded to :class:`IsomapAlgorithm` (``neighborhood``, ``radius``).
+        """
+        super().__init__()
+        self.model = IsomapAlgorithm(n_components=n_components, n_neighbors=n_neighbors, **kwargs)
+
+
+@register_model("lle")
+class LLEModel(DimReductionModel):
+    """Locally Linear Embedding wrapper; ``forward`` embeds new points with the neighbour-weight mapping."""
+
+    def __init__(self, n_components: int = 2, n_neighbors: int = 10, **kwargs: Any) -> None:
+        """Initialise LLEModel.
+
+        Args:
+            n_components: Embedding dimension.
+            n_neighbors: Neighbours per point.
+            **kwargs: Forwarded to :class:`LLEAlgorithm` (``reg``).
+        """
+        super().__init__()
+        self.model = LLEAlgorithm(n_components=n_components, n_neighbors=n_neighbors, **kwargs)
