@@ -321,8 +321,12 @@ def test_fuzzy_art_complement_coding_norm() -> None:
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_fuzzy_art_categories_non_decreasing_in_vigilance(seed: int) -> None:
-    """Raising the vigilance never reduces the number of categories on a coarse rho grid, and box sizes obey
-    |R_j| <= M (1 - rho)."""
+    """Box sizes obey |R_j| <= M (1 - rho) (guaranteed), and the category count does not fall along a coarse rho grid.
+
+    The count check is an empirical regression check on these fixed seeds only: Fuzzy ART's category count is
+    order-dependent and is not monotone in vigilance in general (seed 6 on this grid gives ..., 11, 9, ...).
+    ``test_fuzzy_art_mean_categories_increase_with_vigilance`` checks the trend over many seeds.
+    """
     X = np.random.default_rng(seed).uniform(0, 1, (300, 2))
     grid = [0.0, 0.3, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95]
     counts = []
@@ -333,6 +337,19 @@ def test_fuzzy_art_categories_non_decreasing_in_vigilance(seed: int) -> None:
         assert np.all(box_sizes <= 2 * (1 - rho) + 1e-9)
     assert all(b >= a for a, b in pairwise(counts)), counts
     assert counts[-1] > counts[0]
+
+
+def test_fuzzy_art_mean_categories_increase_with_vigilance() -> None:
+    """Averaged over 20 data seeds, the category count strictly increases along the rho grid."""
+    grid = [0.0, 0.3, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95]
+    counts = np.array(
+        [
+            [FuzzyART(rho=rho).fit(np.random.default_rng(seed).uniform(0, 1, (300, 2))).n_categories_ for rho in grid]
+            for seed in range(20)
+        ]
+    )
+    means = counts.mean(axis=0)
+    assert np.all(np.diff(means) > 0), means
 
 
 def test_fuzzy_art_stability_and_partial_fit() -> None:
@@ -363,6 +380,8 @@ def test_fuzzy_artmap_classifies_blobs() -> None:
     assert model.n_categories_ >= n_before
     with pytest.raises(DataError):
         model.partial_fit(X[:5])
+    with pytest.raises(DataError):
+        FuzzyARTMAP().fit(X[:10], y[:5])
 
 
 def test_fuzzy_artmap_match_tracking_resolves_conflicts() -> None:

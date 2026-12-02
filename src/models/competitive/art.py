@@ -441,13 +441,15 @@ class FuzzyARTMAP(FuzzyART):
             The fitted estimator.
 
         Raises:
-            DataError: If ``y`` is missing.
+            DataError: If ``y`` is missing or its length does not match ``X``.
         """
         if y is None:
             raise DataError("FuzzyARTMAP is supervised; fit needs labels y.")
-        self._reset()
         X_arr = as_float_matrix(X)
         y_arr = np.asarray(y).reshape(-1)
+        if y_arr.shape[0] != X_arr.shape[0]:
+            raise DataError(f"X has {X_arr.shape[0]} samples but y has {y_arr.shape[0]} labels.")
+        self._reset()
         for _ in range(self.n_epochs):
             order = self._rng.permutation(X_arr.shape[0]) if self.shuffle else np.arange(X_arr.shape[0])
             self.partial_fit(X_arr[order], y_arr[order])
