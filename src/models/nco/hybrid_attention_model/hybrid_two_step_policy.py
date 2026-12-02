@@ -324,11 +324,12 @@ class HybridTwoStagePolicy(ConstructivePolicy):
             ``log_likelihood`` ``[B]``, ``init_choice`` ``[B]`` and ``tours`` ``[B, N + 2]``.
 
         Raises:
-            ConfigurationError: Without an environment.
+            ConfigurationError: Without an environment or encoder.
         """
         if env is None:
             raise ConfigurationError("HybridTwoStagePolicy.forward needs an environment")
-        assert self.encoder is not None
+        if self.encoder is None:
+            raise ConfigurationError("HybridTwoStagePolicy has no encoder")
         embeddings = self.encoder(self.init_embedding(td))
         locs = cast(torch.Tensor, td["locs"])
         dist = torch.cdist(locs, locs)

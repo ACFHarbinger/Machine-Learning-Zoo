@@ -38,6 +38,7 @@ import torch
 from tensordict import TensorDictBase
 from torch import nn
 
+from ....exceptions import ConfigurationError
 from ...registry import register_model
 from ..common.autoregressive import AutoregressiveEncoder, AutoregressivePolicy
 from ..subnets.decoders.glimpse_pointer import GlimpsePointerDecoder
@@ -217,8 +218,14 @@ class TemporalAMPolicy(AutoregressivePolicy):
             mask_inner: Mask infeasible nodes in the decoder glimpse.
             seed: Seed of the sampling generator.
             encoder_layers: Encoder stack to use instead of the attention encoder (e.g. an MoE encoder).
-            kwargs: Ignored.
+            kwargs: Must be empty. Accepted only so that a misspelled config key fails loudly instead of being
+                dropped.
+
+        Raises:
+            ConfigurationError: On any unexpected keyword argument.
         """
+        if kwargs:
+            raise ConfigurationError(f"TemporalAMPolicy got unexpected arguments: {sorted(kwargs)}")
         if encoder_layers is None:
             if activation_function is not None:
                 act = ActivationConfig(name=activation_function)

@@ -10,6 +10,7 @@ from src.envs.routing import get_env
 from src.exceptions import ConfigurationError
 from src.models.nco import load_all
 from src.models.nco.common import check_policy_output
+from src.models.nco.moe import MoETemporalAMPolicy
 from src.models.nco.subnets.other import (
     GatedRecurrentUnitDemandPredictor,
     LongShortTermMemoryDemandPredictor,
@@ -179,3 +180,10 @@ def test_seeded_determinism() -> None:
 def test_registry_lookup_after_load_all() -> None:
     assert "temporal_attention_model" not in load_all()
     assert MODEL_REGISTRY.get("nco_temporal_am") is TemporalAMPolicy
+
+
+def test_unknown_keyword_arguments_are_rejected() -> None:
+    with pytest.raises(ConfigurationError, match="predictor_layer"):
+        TemporalAMPolicy("tsp", embed_dim=16, hidden_dim=32, n_heads=2, predictor_layer=1)
+    with pytest.raises(ConfigurationError, match="horizon"):
+        MoETemporalAMPolicy("tsp", embed_dim=16, hidden_dim=32, n_heads=2, horizon=3)

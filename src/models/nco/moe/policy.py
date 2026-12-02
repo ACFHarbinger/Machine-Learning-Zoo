@@ -11,7 +11,9 @@ Interface changes:
 * ``moe_kwargs`` (``{"encoder": {...}, "decoder": {...}}``, see :data:`DEFAULT_MOE_KWARGS`) configures both MoEs.
   Upstream's MVMoE trainers passed this dict to the plain attention-model policy, whose encoder and decoder
   swallowed it in ``**kwargs``, so upstream MVMoE trained a model without experts. Here the encoder entry sets the
-  encoder MoE (``num_experts``, ``k``, ``noisy_gating``; ``hidden_act`` becomes the expert activation) and the
+  encoder MoE (``num_experts``, ``k``, ``noisy_gating``; ``hidden_act`` becomes the expert activation, so
+  the MVMoE trainers with :data:`DEFAULT_MOE_KWARGS` build ReLU experts while ``nco_moe`` with ``moe_kwargs=None``
+  keeps the MoE encoder's GELU default; upstream never applied ``hidden_act``) and the
   decoder entry turns the glimpse projection into a :class:`~src.models.nco.subnets.modules.pointer_attn_moe.PointerAttnMoE`
   (``light_version`` is not ported: there is no light variant upstream to port).
 * Upstream built a full attention-model policy and then replaced its encoder; here the MoE encoder is built
