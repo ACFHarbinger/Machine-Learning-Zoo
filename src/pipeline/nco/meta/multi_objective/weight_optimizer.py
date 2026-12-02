@@ -129,6 +129,15 @@ class MORLWeightOptimizer(WeightAdjustmentStrategy):
         self.performance_history.append(objectives)
         self.pareto_front.add_solution(ParetoSolution(self.current_weights, objectives, reward))
 
+    def update_performance_history(self, metrics: Any, reward: float) -> None:
+        """Compatibility alias of :meth:`feedback` (upstream argument order: metrics first).
+
+        Args:
+            metrics: Metrics mapping.
+            reward: Observed reward.
+        """
+        self.feedback(reward, metrics)
+
     def update_weights(
         self,
         metrics: Mapping[str, Any] | None = None,

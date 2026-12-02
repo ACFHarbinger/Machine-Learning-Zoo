@@ -15,7 +15,8 @@ from src.models.nco.hrl_manager import RequiredManager, TemporalEncoder
 from src.models.registry import get_model
 from src.pipeline.nco import get_algorithm, list_algorithms
 from src.pipeline.nco.meta import HRLTrainer
-from tensordict import TensorDict
+from tensordict import TensorDict, TensorDictBase
+from torch import nn
 
 from .tiny_models import tiny_policy
 
@@ -103,6 +104,26 @@ class TestRequiredOPEnv:
         serve = torch.tensor([[1, 3, 0]] * BATCH)
         assert bool(env.check_solution(state, serve).all())
 
+    def test_check_rejects_a_depot_return_while_a_required_node_was_reachable_mid_route(self) -> None:
+        # Depot (0, 0), customer 1 at (1, 0), required customer 2 at (1, 0.1), budget 2.3. From customer 1 the
+        # required node is reachable (1 + 0.1 + 1.005 <= 2.3) but not after the closed tour (2 + 2 * 1.005 > 2.3),
+        # so only the replayed mask (not the end-of-tour check) can reject the tour [1, 0].
+        env = cast(RequiredOPEnv, get_env("op_required", num_loc=2, max_length=2.3, seed=0))
+        inst = TensorDict(
+            {
+                "locs": torch.tensor([[[1.0, 0.0], [1.0, 0.1]]]),
+                "depot": torch.zeros(1, 2),
+                "prize": torch.ones(1, 2),
+                "max_length": torch.tensor([2.3]),
+            },
+            [1],
+        )
+        state = env.reset(inst)
+        state["required"] = torch.tensor([[False, False, True]])
+        state = env.reset(state)
+        assert not bool(env.check_solution(state, torch.tensor([[1, 0]])).any())
+        assert bool(env.check_solution(state, torch.tensor([[1, 2, 0]])).all())
+
 
 class TestManagerModel:
     """Shapes, masks, gradients and determinism of RequiredManager."""
@@ -170,6 +191,18 @@ class TestManagerModel:
             torch.testing.assert_close(x, y)
 
 
+class _ConstantWorker(nn.Module):
+    """Stub worker: every dispatched instance earns ``reward`` (skipped ones earn 0 in the trainer)."""
+
+    def __init__(self, reward: float) -> None:
+        super().__init__()
+        self.reward = reward
+        self.dummy = nn.Parameter(torch.zeros(1))
+
+    def forward(self, td: TensorDictBase, env: Any) -> dict[str, torch.Tensor]:
+        return {"reward": torch.full(td.batch_size, self.reward)}
+
+
 class TestHRLTrainer:
     """PPO training of the manager over a frozen tiny worker on op_required."""
 
@@ -229,3 +262,54 @@ class TestHRLTrainer:
             trainer, env = self._trainer(seed=1)
             runs.append([trainer.train_step(env.generator(batch_size=[BATCH])) for _ in range(2)])
         assert runs[0] == runs[1]
+
+    @pytest.mark.parametrize("dispatch_reward", [1.0, -1.0])
+    def test_ppo_moves_the_gate_toward_the_better_action(self, dispatch_reward: float) -> None:
+        env = _env()
+        trainer = HRLTrainer(_manager(), _ConstantWorker(dispatch_reward), env, lr=3e-3, entropy_coef=0.0, seed=0)
+        probe = env.reset(env.generator(batch_size=[16]))
+        inputs = trainer.manager_inputs(probe)
+
+        def p_dispatch() -> float:
+            with torch.no_grad():
+                return float(torch.softmax(trainer.manager(*inputs)[1], -1)[:, 1].mean())
+
+        before = p_dispatch()
+        for _ in range(8):
+            trainer.train_step(env.generator(batch_size=[16]))
+        after = p_dispatch()
+        if dispatch_reward > 0:
+            assert after > before + 0.05, (before, after)
+        else:
+            assert after < before - 0.05, (before, after)
+
+    def test_ppo_losses_match_a_hand_computation(self) -> None:
+        trainer, env = self._trainer(ppo_epochs=1, credit_threshold=0.5)
+        manager = trainer.manager
+        trainer.collect(env.generator(batch_size=[8]))
+        returns = manager.rewards[0].clone()  # one step: the return is the reward
+        values = manager.values[0].squeeze(-1).detach().clone()
+        latest = manager.states_dynamic[0][:, :, -1].clone()
+        gate_logp = manager.log_probs_gate[0].clone()
+        required_logp = manager.log_probs_required[0].clone()
+        with torch.no_grad():
+            required_logits, gate_logits, new_values = manager(
+                manager.states_static[0], manager.states_dynamic[0], manager.states_global[0]
+            )
+        new_logp = torch.distributions.Categorical(logits=required_logits).log_prob(manager.actions_required[0]).sum(
+            1
+        ) + torch.distributions.Categorical(logits=gate_logits).log_prob(manager.actions_gate[0])
+        torch.testing.assert_close(new_logp, required_logp + gate_logp)  # ratio 1 on the first epoch
+
+        adv = returns - values
+        adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+        credit = 1.0 + 0.5 * (latest > 0.5).float().sum(1)
+        credit = credit / (credit.mean() + 1e-8)
+        assert float(credit.std()) > 0  # the credit weight is not constant on uniform prizes
+        expected_actor = -(adv * credit).mean()
+        expected_value = ((new_values.squeeze(-1) - returns) ** 2).mean()
+
+        metrics = trainer.ppo_update()
+        assert metrics["manager_actor_loss"] == pytest.approx(float(expected_actor), abs=1e-5)
+        assert metrics["manager_value_loss"] == pytest.approx(float(expected_value), rel=1e-5)
+        assert metrics["manager_clip_fraction"] == 0.0

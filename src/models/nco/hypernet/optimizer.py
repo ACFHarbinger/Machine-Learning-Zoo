@@ -21,6 +21,11 @@ upstream               here                meaning
 
 The constructor's ``problem`` argument of upstream was unused and is dropped.
 
+Difference from upstream in :func:`metric_vector`: upstream indexed ``overflows``, ``kg`` and ``km`` directly (a
+missing key raised ``KeyError``); here a missing ``violations`` reads as 0 and a missing ``collected`` or ``length``
+as 1.0, so callers that only track some metrics (e.g. the ``meta_rl`` trainer, which passes no ``violations``) still
+get a vector. Pass every key when the defaults would mislead the hypernetwork.
+
 Attributes:
     METRIC_NAMES: Order of the metric vector.
     metric_vector: Build the 6-entry metric vector from a mapping of per-batch tensors or floats.
@@ -64,7 +69,8 @@ def metric_vector(costs: Mapping[str, Any], time_index: int, period: int, device
     """The hypernetwork's 6-entry input ``[efficiency, violations, collected, length, lost, progress]``.
 
     Args:
-        costs: ``violations``, ``collected``, ``length`` and optionally ``lost`` (tensors are averaged).
+        costs: ``violations``, ``collected``, ``length`` and ``lost`` (tensors are averaged). Missing keys default to
+            ``violations = 0``, ``collected = 1``, ``length = 1``, ``lost = 0`` (upstream required the first three).
         time_index: Current time index.
         period: Cycle length of the time index.
         device: Device of the result.

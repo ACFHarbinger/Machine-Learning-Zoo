@@ -22,6 +22,19 @@ Differences from upstream:
   their own rewards, so on them the weights are set but do not change the reward.
 * ``initial_weights`` is an argument (upstream fixed ``{"collection": 10.0, "cost": 1.0}``, kept as the default).
   The unused ``problem`` argument is dropped.
+* The strategy gets a context. Upstream called ``propose_weights()`` with no argument, so the contextual bandit
+  (which keeps its current arm without a context) never left its first arm. Here every proposal receives
+  ``context_fn(step, metrics)``; the default :func:`default_context` is the constant ``{"phase": "train"}``, which
+  makes the bandit a plain (context-free) bandit over its arms. The RNN, TD, MORL and hypernetwork strategies ignore
+  keys they do not know. The feedback also receives ``time_index`` and ``step``, both the number of completed outer
+  steps (upstream passed neither); the hypernetwork uses it as its time index.
+* ``test`` delegates to the inner algorithm's ``test`` when it has one, else to its ``validate`` (upstream:
+  ``validation_step`` / ``test_step`` delegation).
+
+Note: the default ``rnn`` strategy has a zero meta-gradient (see
+:class:`~src.pipeline.nco.meta.weight_optimizer.RewardWeightOptimizer`), and the shipped TSP/CVRP/OP/PCTSP rewards
+do not read ``revenue`` / ``cost_weight``. The outer loop changes the reward only on an env whose reward reads the
+weight attributes (e.g. the profit objective of the base env, or a custom env).
 
 Attributes:
     MetaRLTrainer: The bi-level trainer (registered as ``"meta_rl"``).
@@ -46,6 +59,7 @@ from .registry import get_meta_strategy
 
 DEFAULT_INITIAL_WEIGHTS: dict[str, float] = {"collection": 10.0, "cost": 1.0}
 DEFAULT_WEIGHT_ATTRIBUTES: dict[str, str] = {"collection": "revenue", "cost": "cost_weight"}
+ContextFn = Callable[[int, dict[str, float]], "dict[str, Any] | None"]
 _COLLECTION_KEYS = ("current_total_prize", "cur_total_prize", "collected")
 
 
@@ -67,6 +81,19 @@ def _batch_mean(td: TensorDictBase | None, keys: tuple[str, ...]) -> float:
     return 0.0
 
 
+def default_context(step: int, metrics: dict[str, float]) -> dict[str, Any]:
+    """Constant context ``{"phase": "train"}`` (a context-free bandit).
+
+    Args:
+        step: Number of completed outer steps (unused).
+        metrics: The strategy's metrics of this step (unused).
+
+    Returns:
+        The context.
+    """
+    return {"phase": "train"}
+
+
 @register_nco_algorithm("meta_rl")
 class MetaRLTrainer:
     """Inner algorithm + outer weight strategy.
@@ -77,6 +104,8 @@ class MetaRLTrainer:
         meta_strategy: The weight strategy.
         initial_weights: Initial weights.
         weight_attributes: Weight name -> env attribute.
+        context_fn: ``(step, metrics) -> context`` passed to ``propose_weights``.
+        step: Number of completed outer steps.
         last_out: Output of the last inner rollout.
     """
 
@@ -89,6 +118,7 @@ class MetaRLTrainer:
         hidden_size: int = 64,
         initial_weights: dict[str, float] | None = None,
         weight_attributes: dict[str, str] | None = None,
+        context_fn: ContextFn | None = None,
         **kwargs: Any,
     ) -> None:
         """Build the strategy and hook the agent's rollout.
@@ -101,6 +131,7 @@ class MetaRLTrainer:
             hidden_size: Hidden size of the RNN strategy.
             initial_weights: Initial weights (default :data:`DEFAULT_INITIAL_WEIGHTS`).
             weight_attributes: Weight name -> env attribute (default :data:`DEFAULT_WEIGHT_ATTRIBUTES`).
+            context_fn: ``(step, metrics) -> context`` of each proposal (default :func:`default_context`).
             kwargs: Extra strategy arguments (``seed``, ``weight_ranges``, ...).
         """
         self.agent = agent
@@ -109,6 +140,8 @@ class MetaRLTrainer:
         self.weight_attributes = (
             dict(weight_attributes) if weight_attributes is not None else dict(DEFAULT_WEIGHT_ATTRIBUTES)
         )
+        self.context_fn: ContextFn = context_fn if context_fn is not None else default_context
+        self.step = 0
         device = getattr(agent, "device", "cpu")
         strategy_kwargs: dict[str, Any] = {
             "model_class": WeightAdjustmentRNN,
@@ -154,13 +187,14 @@ class MetaRLTrainer:
         final = cast(TensorDictBase | None, self.last_out.get("td") if self.last_out is not None else None)
         collection = _batch_mean(final, _COLLECTION_KEYS)
         cost = _batch_mean(final, ("tour_length",))
-        self.meta_strategy.feedback(
-            reward, {"collection": collection, "cost": cost, "collected": collection, "length": cost}
-        )
+        strategy_metrics = {"collection": collection, "cost": cost, "collected": collection, "length": cost}
+        self.meta_strategy.feedback(reward, strategy_metrics, time_index=self.step, step=self.step)
+        self.step += 1
         metrics["meta/reward"] = reward
         metrics["meta/collection"] = collection
         metrics["meta/cost"] = cost
-        for name, value in self.meta_strategy.propose_weights().items():
+        context = self.context_fn(self.step, strategy_metrics)
+        for name, value in self.meta_strategy.propose_weights(context).items():
             attr = self.weight_attributes.get(name)
             if attr is not None and hasattr(self.env, attr):
                 setattr(self.env, attr, float(value))
@@ -179,5 +213,20 @@ class MetaRLTrainer:
         """
         return cast(dict[str, Any], self.agent.validate(data, **kwargs))
 
+    def test(self, data: Any, **kwargs: Any) -> dict[str, Any]:
+        """The inner algorithm's test (its validation when it has no ``test``).
 
-__all__ = ["DEFAULT_INITIAL_WEIGHTS", "DEFAULT_WEIGHT_ATTRIBUTES", "MetaRLTrainer"]
+        Args:
+            data: Instances.
+            kwargs: Evaluation options.
+
+        Returns:
+            Evaluation results.
+        """
+        run = getattr(self.agent, "test", None)
+        if run is None:
+            run = self.agent.validate
+        return cast(dict[str, Any], run(data, **kwargs))
+
+
+__all__ = ["DEFAULT_INITIAL_WEIGHTS", "DEFAULT_WEIGHT_ATTRIBUTES", "ContextFn", "MetaRLTrainer", "default_context"]

@@ -92,6 +92,10 @@ class RequiredOPEnv(OPEnv):
     def _check_solution(self, td: Any, actions: torch.Tensor) -> torch.Tensor:
         """OP checks, plus: no required customer that is still reachable from the depot was left out.
 
+        This end-of-tour check is weaker than the mask (reachable after the closed tour, not from the customer where
+        the route turned back). The mid-route rule is enforced by :meth:`check_solution`, whose replay rejects every
+        action the mask did not allow, including a depot return while a reachable required customer was pending.
+
         Args:
             td: Reset initial state.
             actions: Tours ``[B, L]``.

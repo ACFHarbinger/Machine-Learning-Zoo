@@ -13,6 +13,10 @@ Adapted from WSmart-Route ``logic/src/pipeline/learning/meta/hrl.py`` (``HRLModu
    ``0.5 * MSE``; entropy bonus ``entropy_coef``; optional auxiliary BCE on the required logits with
    ``pos_weight=50``; gradient norm clipped to 1), with a per-instance credit weight
    ``1 + 0.5 * #(nodes whose latest history value > credit_threshold)`` normalised to mean 1 (upstream "HICRA").
+   The threshold is in the units of the history: with the fallback history and the default OP ``"uniform"`` prizes
+   (in ``[0, 1)``) about 10 % of the customers exceed 0.9, so the credit varies between instances; rescale the
+   threshold for quantities on another scale (e.g. CVRP demands, divided by the capacity, stay far below 0.9), or
+   the credit weight is constant 1 and has no effect.
 4. Clears the manager memory. Only the manager is trained (as upstream); the worker is frozen.
 
 Differences from upstream:

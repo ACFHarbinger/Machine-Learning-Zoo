@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -24,6 +25,7 @@ from src.pipeline.nco.meta import (
     calculate_objectives,
     get_meta_strategy,
 )
+from tensordict import TensorDict
 
 from .tiny_models import tiny_policy
 
@@ -204,6 +206,19 @@ class TestMultiObjective:
         assert all(0.95**5 <= weights[k] / WEIGHTS[k] <= 1.05**5 for k in WEIGHTS)
         assert weights != WEIGHTS
 
+    def test_update_performance_history_is_feedback(self) -> None:
+        metrics = {"collected": 3.0, "length": 2.0, "violations": 1.0, "num_nodes": 4}
+        a = MORLWeightOptimizer(dict(WEIGHTS), seed=0)
+        b = MORLWeightOptimizer(dict(WEIGHTS), seed=0)
+        a.update_performance_history(metrics, 2.0)
+        b.feedback(2.0, metrics)
+        assert (
+            list(a.performance_history)
+            == list(b.performance_history)
+            == [pytest.approx({"efficiency": 1.5, "violation_rate": 0.25})]
+        )
+        assert a.pareto_front.solutions[0].reward == b.pareto_front.solutions[0].reward == 2.0
+
     def test_seeded_determinism(self) -> None:
         runs = [MORLWeightOptimizer(dict(WEIGHTS), exploration_factor=0.5, seed=9) for _ in range(2)]
         seqs = [[dict(opt.propose_weights()) for _ in range(10)] for opt in runs]
@@ -246,3 +261,61 @@ class TestMetaRLTrainer:
             trainer, env = self._trainer("tdl", seed=2)
             runs.append([trainer.train_step(env.generator(batch_size=[4])) for _ in range(2)])
         assert runs[0] == runs[1]
+
+    def test_bandit_selects_more_than_one_arm(self) -> None:
+        # Upstream proposed without a context, so the bandit never left arm 0; the trainer now passes one.
+        trainer, env = self._trainer("bandit", weight_ranges=RANGES, num_weight_configs=4)
+        revenues = []
+        for _ in range(6):
+            trainer.train_step(env.generator(batch_size=[4]))
+            revenues.append(env.revenue)
+        bandit = trainer.meta_strategy
+        assert isinstance(bandit, WeightContextualBandit)
+        assert int((bandit.trials > 0).sum()) > 1 and bandit.total_trials == 6
+        assert len(set(revenues)) > 1
+        assert trainer.step == 6
+
+    def test_custom_context_reaches_the_strategy(self) -> None:
+        seen: list[tuple[int, dict[str, float]]] = []
+
+        def context_fn(step: int, metrics: dict[str, float]) -> dict[str, Any]:
+            seen.append((step, dict(metrics)))
+            return {"bucket": step % 2}
+
+        trainer, env = self._trainer("bandit", weight_ranges=RANGES, context_fn=context_fn)
+        for _ in range(3):
+            trainer.train_step(env.generator(batch_size=[4]))
+        assert [step for step, _ in seen] == [1, 2, 3]
+        assert set(seen[0][1]) == {"collection", "cost", "collected", "length"}
+        assert trainer.meta_strategy.contexts[-1] == {"bucket": 1}
+
+    def test_outer_loop_finds_the_best_weight(self) -> None:
+        # A stub inner algorithm whose reward reads the env weight (no shipped env reward reads revenue /
+        # cost_weight): the bandit must concentrate its pulls on the arm whose revenue is closest to 12.
+        class StubAgent:
+            def __init__(self) -> None:
+                self.env = SimpleNamespace(revenue=0.0, cost_weight=0.0)
+
+            def rollout(self, td: TensorDict, phase: str = "train") -> dict[str, Any]:
+                final = TensorDict({"current_total_prize": torch.ones(2), "tour_length": torch.ones(2)}, [2])
+                return {"td": final}
+
+            def train_step(self, batch: TensorDict) -> dict[str, float]:
+                self.rollout(batch, "train")
+                return {"reward": -abs(self.env.revenue - 12.0)}
+
+        agent = StubAgent()
+        trainer = MetaRLTrainer(agent, strategy="bandit", weight_ranges=RANGES, num_weight_configs=6, seed=0)
+        bandit = trainer.meta_strategy
+        assert isinstance(bandit, WeightContextualBandit)
+        for _ in range(60):
+            trainer.train_step(TensorDict({}, [2]))
+        best = min(range(bandit.num_configs), key=lambda i: abs(bandit.weight_configs[i]["collection"] - 12.0))
+        assert int(bandit.trials.argmax()) == best
+        assert bandit.trials[best] > 30
+        assert agent.env.revenue == pytest.approx(bandit.weight_configs[best]["collection"])
+
+    def test_test_falls_back_to_validate(self) -> None:
+        trainer, env = self._trainer("tdl")
+        result = trainer.test(env.generator(batch_size=[4]))
+        assert bool(result["valid"].all())
