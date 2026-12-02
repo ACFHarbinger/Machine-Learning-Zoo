@@ -238,3 +238,11 @@ def test_registry_lookup_after_load_all() -> None:
     assert "nargnn" not in failures
     assert "nargnn" in loaded_subpackages()
     assert get_model("nco_nargnn") is NARGNNPolicy
+
+
+def test_missing_encoder_raises_a_configuration_error() -> None:
+    env, td = make_batch("tsp")
+    policy = make_policy("tsp")
+    policy.encoder = None
+    with pytest.raises(ConfigurationError):
+        policy(td, env)

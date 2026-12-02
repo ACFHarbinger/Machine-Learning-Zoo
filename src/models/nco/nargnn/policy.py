@@ -1,11 +1,9 @@
 """NAR-GNN policy: one edge heatmap from an anisotropic GNN, then step-by-step construction from it.
 
-Adapted from WSmart-Route ``logic/src/models/core/nargnn/policy.py`` (heatmap model in the style of "DIMES: A
-Differentiable Meta Solver for Combinatorial Optimization Problems", 2022, arXiv:2210.04123 and "DeepACO: Neural-
-enhanced Ant Systems for Combinatorial Optimization", 2023, arXiv:2309.14032). Changes (interface level): the
-construction loop is the foundation's :meth:`~src.models.nco.common.NonAutoregressivePolicy.common_decoding`;
-``strategy`` / ``num_starts`` / ``select_best`` / ``actions`` follow the zoo policy contract; the output adds
-``entropy``-free contract keys only.
+Adapted from WSmart-Route ``logic/src/models/core/nargnn/policy.py``; the edge-gated anisotropic GNN heatmap
+encoder is the one of "DeepACO: Neural-enhanced Ant Systems for Combinatorial Optimization" (2023,
+arXiv:2309.14032). Changes (interface level): the construction loop is the foundation's
+:meth:`~src.models.nco.common.NonAutoregressivePolicy.common_decoding`; ``strategy`` / ``num_starts`` / ``select_best`` / ``actions`` follow the zoo policy contract.
 
 Training: upstream's ``NARGNN`` wrapper is REINFORCE whose ``"rollout"`` baseline is the batch mean reward and
 whose ``"exponential"`` baseline is an EMA with ``beta = 0.8``. In the zoo use
@@ -28,6 +26,7 @@ import torch
 from tensordict import TensorDictBase
 from torch import nn
 
+from ....exceptions import ConfigurationError
 from ...registry import register_model
 from ..common.non_autoregressive import NonAutoregressiveDecoder, NonAutoregressiveEncoder, NonAutoregressivePolicy
 from .decoder import SimpleNARDecoder
@@ -151,8 +150,12 @@ class NARGNNPolicy(NonAutoregressivePolicy):
 
         Returns:
             ``(heatmap, node_embed)``.
+
+        Raises:
+            ConfigurationError: Without an encoder.
         """
-        assert self.encoder is not None
+        if self.encoder is None:
+            raise ConfigurationError(f"{type(self).__name__} needs an encoder")
         out = self.encoder(td)
         if isinstance(out, tuple):
             return out[0], (out[1] if len(out) > 1 else None)
