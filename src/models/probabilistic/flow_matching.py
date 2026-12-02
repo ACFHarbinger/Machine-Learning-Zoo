@@ -85,7 +85,7 @@ class FlowMatchingConfig:
     sigma_min: float = 0.0
 
 
-@register_model("flow_matching")
+@register_model("conditional_flow_matching")
 class FlowMatching(nn.Module):
     """Time-conditioned MLP velocity field ``v_theta(x, t)`` for conditional Flow Matching."""
 

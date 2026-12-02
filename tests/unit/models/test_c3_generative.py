@@ -111,7 +111,7 @@ class TestFlowMatching:
         x = torch.randn(5, 3)
         assert model(x, torch.rand(5)).shape == (5, 3)
         assert model(x, torch.tensor(0.5)).shape == (5, 3)
-        assert get_model("flow_matching") is FlowMatching
+        assert get_model("conditional_flow_matching") is FlowMatching
         with pytest.raises(ConfigurationError):
             FlowMatching(data_dim=2, time_embed_dim=3)
         with pytest.raises(ConfigurationError):
