@@ -13,20 +13,16 @@ import numpy as np
 import pytest
 import torch
 from numpy.typing import NDArray
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
 from scipy.stats import spearmanr
 from sklearn.metrics import adjusted_rand_score
 from src.exceptions import ConfigurationError, DataError
-from src.models.competitive.art import FuzzyART, FuzzyARTMAP
-from src.models.competitive.neural_gas import GrowingNeuralGas
+from src.utils.registry import MODEL_REGISTRY
 from src.models.helper import clustering, dim_reduction  # noqa: F401  (registers the wrappers)
 from src.models.helper.clustering_algorithm.affinity_propagation import AffinityPropagationAlgorithm
 from src.models.helper.clustering_algorithm.kmeans import KMeansAlgorithm
 from src.models.helper.clustering_algorithm.spectral import SpectralClusteringAlgorithm
 from src.models.helper.dimensionality_reduction.manifold import IsomapAlgorithm, LLEAlgorithm
 from src.models.helper.dimensionality_reduction.nmf import NMFAlgorithm, nmf_objective
-from src.utils.registry import MODEL_REGISTRY
 from threadpoolctl import threadpool_limits
 
 
@@ -272,161 +268,26 @@ def _has_cycle(n_nodes: int, edges: NDArray[np.int_]) -> bool:
     return len(edges) >= n_nodes
 
 
-def test_gng_ring_quantisation_and_topology() -> None:
-    """On a ring the quantisation error falls during training and the graph is one component with a cycle."""
-    ring = make_ring(400, 0)
-    rng = np.random.default_rng(1)
-    gng = GrowingNeuralGas(max_nodes=30, random_state=0)
-    gng.partial_fit(ring[:50])
-    errors = [gng.quantization_error(ring)]
-    for _ in range(15):
-        gng.partial_fit(ring[rng.permutation(len(ring))])
-        errors.append(gng.quantization_error(ring))
-    assert errors[-1] < 0.25 * errors[0]
-    assert errors[-1] <= min(errors[:5])
-    assert gng.nodes_ is not None and gng.edges_ is not None
-    assert gng.nodes_.shape == (30, 2)
-    assert gng.edges_.shape[1] == 2 and np.all(gng.edges_[:, 0] < gng.edges_[:, 1])
-    n_comp, _ = connected_components(
-        coo_matrix((np.ones(len(gng.edges_)), (gng.edges_[:, 0], gng.edges_[:, 1])), shape=(30, 30)),
-        directed=False,
-    )
-    assert n_comp == 1 and gng.n_components_ == 1
-    assert _has_cycle(30, gng.edges_)
-    assert gng.ages_ is not None and np.all(gng.ages_ <= gng.a_max)
-
-
-def test_gng_two_blobs_two_components_and_determinism() -> None:
-    """Two separated blobs give a two-component graph whose components match the blobs."""
-    X, y = make_blobs([[0.0, 0.0], [5.0, 5.0]], 200, 0.3, 0)
-    a = GrowingNeuralGas(max_nodes=20, n_epochs=10, random_state=0).fit(X)
-    b = GrowingNeuralGas(max_nodes=20, n_epochs=10, random_state=0).fit(X)
-    assert a.n_components_ == 2
-    assert adjusted_rand_score(y, a.predict(X)) == pytest.approx(1.0)
-    assert a.nodes_ is not None and b.nodes_ is not None
-    np.testing.assert_array_equal(a.nodes_, b.nodes_)
-    assert a.transform(X).shape == (400,)
-
-
 # ---------------------------------------------------------- 6. Fuzzy ART/ARTMAP
-
-
-def test_fuzzy_art_complement_coding_norm() -> None:
-    """Complement-coded inputs have |I| = M for every sample."""
-    X = np.random.default_rng(0).uniform(0, 1, (100, 3))
-    coded = FuzzyART.complement_code(X)
-    assert coded.shape == (100, 6)
-    np.testing.assert_allclose(coded.sum(axis=1), 3.0)
-
-
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_fuzzy_art_categories_non_decreasing_in_vigilance(seed: int) -> None:
-    """Box sizes obey |R_j| <= M (1 - rho) (guaranteed), and the category count does not fall along a coarse rho grid.
-
-    The count check is an empirical regression check on these fixed seeds only: Fuzzy ART's category count is
-    order-dependent and is not monotone in vigilance in general (seed 6 on this grid gives ..., 11, 9, ...).
-    ``test_fuzzy_art_mean_categories_increase_with_vigilance`` checks the trend over many seeds.
-    """
-    X = np.random.default_rng(seed).uniform(0, 1, (300, 2))
-    grid = [0.0, 0.3, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95]
-    counts = []
-    for rho in grid:
-        art = FuzzyART(rho=rho).fit(X)
-        counts.append(art.n_categories_)
-        box_sizes = 2 - art.weights_.sum(axis=1)  # |R_j| = M - |w_j| with complement coding, M = 2.
-        assert np.all(box_sizes <= 2 * (1 - rho) + 1e-9)
-    assert all(b >= a for a, b in pairwise(counts)), counts
-    assert counts[-1] > counts[0]
-
-
-def test_fuzzy_art_mean_categories_increase_with_vigilance() -> None:
-    """Averaged over 20 data seeds, the category count strictly increases along the rho grid."""
-    grid = [0.0, 0.3, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95]
-    counts = np.array(
-        [
-            [FuzzyART(rho=rho).fit(np.random.default_rng(seed).uniform(0, 1, (300, 2))).n_categories_ for rho in grid]
-            for seed in range(20)
-        ]
-    )
-    means = counts.mean(axis=0)
-    assert np.all(np.diff(means) > 0), means
-
-
-def test_fuzzy_art_stability_and_partial_fit() -> None:
-    """A second pass over the same data commits no new categories; weights never increase."""
-    X = np.random.default_rng(3).uniform(0, 1, (200, 2))
-    art = FuzzyART(rho=0.8).fit(X)
-    before_n, before_w = art.n_categories_, art.weights_
-    art.partial_fit(X)
-    assert art.n_categories_ == before_n
-    assert np.all(art.weights_ <= before_w + 1e-12)
-    assert art.labels_ is not None and art.labels_.shape == (200,)
-    assert np.array_equal(FuzzyART(rho=0.8).fit_predict(X), FuzzyART(rho=0.8).fit_predict(X))
-    with pytest.raises(DataError):
-        FuzzyART().fit(X + 2.0)
-
-
-def test_fuzzy_artmap_classifies_blobs() -> None:
-    """ARTMAP reaches > 0.9 test accuracy on Gaussian blobs in [0, 1]^2 and trains in one pass."""
-    X, y = make_blobs([[0.2, 0.2], [0.8, 0.25], [0.5, 0.8]], 100, 0.08, 0)
-    X = np.clip(X, 0.0, 1.0)
-    model = FuzzyARTMAP(random_state=0).fit(X[:200], y[:200])
-    assert model.score(X[200:], y[200:]) > 0.9
-    assert model.score(X[:200], y[:200]) == pytest.approx(1.0)
-    assert model.n_categories_ >= 3
-    # Incremental learning keeps the classes and can add more categories.
-    n_before = model.n_categories_
-    model.partial_fit(X[200:], y[200:])
-    assert model.n_categories_ >= n_before
-    with pytest.raises(DataError):
-        model.partial_fit(X[:5])
-    with pytest.raises(DataError):
-        FuzzyARTMAP().fit(X[:10], y[:5])
-
-
-def test_fuzzy_artmap_match_tracking_resolves_conflicts() -> None:
-    """Overlapping classes trigger match tracking and still give perfect training accuracy with fast learning."""
-    rng = np.random.default_rng(4)
-    X = rng.uniform(0, 1, (300, 2))
-    y = ((X[:, 0] - 0.5) * (X[:, 1] - 0.5) > 0).astype(np.int_)  # XOR-like quadrants.
-    model = FuzzyARTMAP(n_epochs=3, random_state=0).fit(X, y)
-    assert model.n_match_tracking_ > 0
-    assert model.score(X, y) > 0.95
 
 
 # -------------------------------------------------------------- registry/wrappers
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        "spectral_clustering",
-        "affinity_propagation",
-        "nmf",
-        "isomap",
-        "lle",
-        "growing_neural_gas",
-        "fuzzy_art",
-        "fuzzy_artmap",
-    ],
-)
+@pytest.mark.parametrize("name", ["spectral_clustering", "affinity_propagation", "nmf", "isomap", "lle"])
 def test_registry_lookup(name: str) -> None:
-    """Every new model is registered and constructible with defaults."""
+    """Every kept model is registered and constructible with defaults."""
     model = MODEL_REGISTRY.get(name)()
     assert model.model is not None
 
 
 def test_wrappers_fit_and_forward() -> None:
     """The ClassicalModel wrappers fit on tensors and return one output row per sample."""
-    X, y = make_blobs([[0.2, 0.2], [0.8, 0.8]], 30, 0.05, 0)
-    X = np.clip(X, 0, 1)
-    xt = torch.tensor(X, dtype=torch.float32)
+    X, _ = make_blobs([[0.2, 0.2], [0.8, 0.8]], 30, 0.05, 0)
+    xt = torch.tensor(np.clip(X, 0, 1), dtype=torch.float32)
     spectral = MODEL_REGISTRY.get("spectral_clustering")(n_clusters=2, random_state=0)
     spectral.fit(xt)
     assert spectral(xt).shape == (60, 1)
     lle = MODEL_REGISTRY.get("lle")(n_components=1, n_neighbors=8)
     lle.fit(xt)
     assert lle(xt).shape == (60, 1)
-    artmap = MODEL_REGISTRY.get("fuzzy_artmap")()
-    artmap.fit(xt, torch.tensor(y))
-    assert np.array_equal(artmap(xt).numpy().ravel().astype(int), y)

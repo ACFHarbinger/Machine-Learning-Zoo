@@ -48,14 +48,8 @@ from .probabilistic import (
 from .recurrent import (
     GRU,
     LSTM,
-    RWKV,
     EchoStateNetwork,
-    GatedDeltaNet,
     LiquidStateMachine,
-    MinGRU,
-    MinLSTM,
-    NeuralCDE,
-    RetNet,
     TSMamba,
     xLSTM,
 )
@@ -129,65 +123,6 @@ def create_deep_model(model_name: str, cfg: dict[str, Any]) -> nn.Module | None:
             output_type=cfg.get("output_type", "embedding"),
             cell_type=cfg.get("cell_type", "slstm"),
             num_heads=int(cfg.get("num_heads", 4)),
-        )
-    elif model_type == DeepModelType.RWKV:
-        return RWKV(
-            input_dim=int(cfg.get("feature_dim", 12)),
-            output_dim=int(cfg.get("output_dim", 1)),
-            hidden_dim=int(cfg.get("hidden_dim", 128)),
-            n_layers=int(cfg.get("num_layers", 2)),
-            dropout=float(cfg.get("dropout", 0.0)),
-            output_type=cfg.get("output_type", "embedding"),
-            ffn_mult=int(cfg.get("ffn_mult", 4)),
-            mode=cfg.get("mode", "auto"),
-        )
-    elif model_type == DeepModelType.RETNET:
-        return RetNet(
-            input_dim=int(cfg.get("feature_dim", 12)),
-            output_dim=int(cfg.get("output_dim", 1)),
-            hidden_dim=int(cfg.get("hidden_dim", 128)),
-            n_layers=int(cfg.get("num_layers", 2)),
-            dropout=float(cfg.get("dropout", 0.0)),
-            output_type=cfg.get("output_type", "embedding"),
-            num_heads=int(cfg.get("num_heads", 4)),
-            mode=cfg.get("mode", "parallel"),
-            chunk_size=int(cfg.get("chunk_size", 64)),
-        )
-    elif model_type == DeepModelType.GATED_DELTANET:
-        return GatedDeltaNet(
-            input_dim=int(cfg.get("feature_dim", 12)),
-            output_dim=int(cfg.get("output_dim", 1)),
-            hidden_dim=int(cfg.get("hidden_dim", 128)),
-            n_layers=int(cfg.get("num_layers", 2)),
-            dropout=float(cfg.get("dropout", 0.0)),
-            output_type=cfg.get("output_type", "embedding"),
-            num_heads=int(cfg.get("num_heads", 4)),
-            expand_v=float(cfg.get("expand_v", 2.0)),
-            conv_size=int(cfg.get("conv_size", 4)),
-            mode=cfg.get("mode", "chunkwise"),
-            chunk_size=int(cfg.get("chunk_size", 16)),
-        )
-    elif model_type in (DeepModelType.MINGRU, DeepModelType.MINLSTM):
-        min_cls = MinGRU if model_type == DeepModelType.MINGRU else MinLSTM
-        return min_cls(
-            input_dim=int(cfg.get("feature_dim", 12)),
-            output_dim=int(cfg.get("output_dim", 1)),
-            hidden_dim=int(cfg.get("hidden_dim", 128)),
-            n_layers=int(cfg.get("num_layers", 2)),
-            dropout=float(cfg.get("dropout", 0.0)),
-            output_type=cfg.get("output_type", "embedding"),
-            expansion_factor=float(cfg.get("expansion_factor", 1.0)),
-            mode=cfg.get("mode", "parallel"),
-        )
-    elif model_type == DeepModelType.NEURAL_CDE:
-        return NeuralCDE(
-            input_dim=int(cfg.get("feature_dim", 12)),
-            output_dim=int(cfg.get("output_dim", 1)),
-            hidden_dim=int(cfg.get("hidden_dim", 128)),
-            n_layers=int(cfg.get("num_layers", 2)),
-            output_type=cfg.get("output_type", "embedding"),
-            vector_field_width=int(cfg.get("vector_field_width", 64)),
-            interpolation=cfg.get("interpolation", "hermite"),
         )
     elif model_type == DeepModelType.SNN:
         return SNN(

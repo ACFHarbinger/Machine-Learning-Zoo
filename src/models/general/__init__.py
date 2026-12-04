@@ -8,11 +8,9 @@ Standard and specialized neural network components:
 - Physics-Informed Neural Networks (PINN)
 - Neural ODEs (Ordinary Differential Equations)
 - Extreme Learning Machines (ELM)
-- Kolmogorov-Arnold Networks with B-spline edges (BSplineKAN)
 """
 
 from .elm import ELM
-from .kan_bspline import BSplineKAN, BSplineKANLayer
 from .mlp import MLP
 from .node import NeuralODE, odesolve  # noqa: F401
 from .perceptron import Perceptron
@@ -24,8 +22,6 @@ __all__ = [
     "MLP",
     "PINN",
     "RBF",
-    "BSplineKAN",
-    "BSplineKANLayer",
     "NeuralODE",
     "Perceptron",
 ]

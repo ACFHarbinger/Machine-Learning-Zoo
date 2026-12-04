@@ -19,7 +19,6 @@ from src.models.probabilistic.flow_matching import (
     flow_matching_loss,
     sample_ode,
 )
-from src.models.probabilistic.jem import JEM, JEMConfig, ReplayBuffer, jem_loss, sgld_sample
 from src.models.probabilistic.score_network import (
     NCSN,
     NCSNConfig,
@@ -116,7 +115,7 @@ class TestFlowMatching:
         from src.models import autoencoders, probabilistic
 
         assert probabilistic.FlowMatching is FlowMatching and probabilistic.ConditionalFlowMatching is FlowMatching
-        assert {"ConditionalFlowMatching", "NCSN", "JEM", "ReplayBuffer"} <= set(probabilistic.__all__)
+        assert {"ConditionalFlowMatching", "NCSN"} <= set(probabilistic.__all__)
         assert "FlowMatching" not in probabilistic.__all__  # keeps the top-level star-import free of clashes
         assert {"VQVAE", "VectorQuantizer"} <= set(autoencoders.__all__)
         assert models_pkg.ConditionalFlowMatching is FlowMatching and models_pkg.VQVAE is VQVAE
@@ -290,117 +289,6 @@ def jem_data(n: int, gen: torch.Generator) -> tuple[torch.Tensor, torch.Tensor]:
     """Three overlapping Gaussian classes in 2-D."""
     y = torch.randint(0, 3, (n,), generator=gen)
     return JEM_MEANS[y] + 0.7 * torch.randn(n, 2, generator=gen), y
-
-
-class TestJEM:
-    """Joint Energy-based Model (arXiv:1912.03263)."""
-
-    def test_energy_and_registry(self) -> None:
-        model = JEM.from_config(JEMConfig(input_dim=2, num_classes=3, hidden_dim=16))
-        x = torch.randn(9, 2)
-        logits = model(x)
-        assert logits.shape == (9, 3)
-        assert torch.allclose(model.energy(x), -torch.logsumexp(logits, dim=1))
-        assert get_model("jem") is JEM
-        with pytest.raises(ConfigurationError):
-            ReplayBuffer(10, (2,), reinit_freq=1.5)
-
-    def test_replay_buffer_invariants(self) -> None:
-        buf = ReplayBuffer(500, (2,), low=-4.0, high=4.0, reinit_freq=0.3, generator=torch.Generator().manual_seed(0))
-        assert buf.buffer.shape == (500, 2)
-        assert buf.buffer.min() >= -4.0 and buf.buffer.max() <= 4.0
-        x, idx, reinit = buf.sample(20000)
-        assert x.shape == (20000, 2) and idx.shape == (20000,) and reinit.dtype == torch.bool
-        assert abs(reinit.float().mean().item() - 0.3) < 0.02
-        assert torch.equal(x[~reinit], buf.buffer[idx[~reinit]])
-        assert x[reinit].min() >= -4.0 and x[reinit].max() <= 4.0
-        assert not torch.equal(x[reinit], buf.buffer[idx[reinit]])
-        new = torch.full((3, 2), 9.0)
-        buf.update(torch.tensor([0, 1, 2]), new)
-        assert torch.equal(buf.buffer[:3], new)
-        assert ReplayBuffer(10, (2,), reinit_freq=0.0).sample(100)[2].sum() == 0
-
-    def test_sgld_leaves_parameters_untouched(self) -> None:
-        torch.manual_seed(0)
-        model = JEM(2, 3, 16)
-        x = sgld_sample(model, torch.rand(32, 2), n_steps=5, step_size=0.5, generator=torch.Generator().manual_seed(0))
-        assert x.shape == (32, 2) and not x.requires_grad
-        assert all(p.grad is None for p in model.parameters())
-
-    def test_seeded_determinism(self) -> None:
-        def run() -> torch.Tensor:
-            torch.manual_seed(2)
-            gen = torch.Generator().manual_seed(2)
-            model = JEM(2, 3, 16)
-            buf = ReplayBuffer(64, (2,), -4.0, 4.0, generator=torch.Generator().manual_seed(2))
-
-            def step(_: int) -> torch.Tensor:
-                xb, yb = jem_data(32, gen)
-                return jem_loss(model, xb, yb, buf, n_steps=3, generator=gen)[0]
-
-            train(model, step, steps=10)
-            return flat_params(model)
-
-        assert torch.equal(run(), run())
-
-    def test_classifies_and_generates(self) -> None:
-        """Accuracy within 3 points of a plain MLP, SGLD samples match the data energy and region, buffer used."""
-        gen = torch.Generator().manual_seed(0)
-        x_train, y_train = jem_data(1500, gen)
-        x_test, y_test = jem_data(3000, torch.Generator().manual_seed(9))
-
-        torch.manual_seed(0)
-        baseline = JEM(2, 3, 64, 2)
-        bgen = torch.Generator().manual_seed(1)
-
-        def ce_step(_: int) -> torch.Tensor:
-            i = torch.randint(0, 1500, (128,), generator=bgen)
-            return F.cross_entropy(baseline(x_train[i]), y_train[i])
-
-        train(baseline, ce_step, steps=600)
-
-        torch.manual_seed(0)
-        model = JEM(2, 3, 64, 2)
-        buf = ReplayBuffer(2000, (2,), -4.0, 4.0, reinit_freq=0.05, generator=torch.Generator().manual_seed(3))
-        initial = buf.buffer.clone()
-        jgen = torch.Generator().manual_seed(1)
-        parts: dict[str, torch.Tensor] = {}
-
-        def jem_step(_: int) -> torch.Tensor:
-            i = torch.randint(0, 1500, (128,), generator=jgen)
-            loss, p = jem_loss(
-                model, x_train[i], y_train[i], buf, n_steps=20, step_size=1.0, noise_std=0.01, generator=jgen
-            )
-            parts.update(p)
-            return loss
-
-        train(model, jem_step, steps=600)
-        assert parts["x_sample"].shape == (128, 2)
-
-        with torch.no_grad():
-            acc_base = (baseline(x_test).argmax(1) == y_test).float().mean().item()
-            acc_jem = (model(x_test).argmax(1) == y_test).float().mean().item()
-        assert acc_base > 0.85
-        assert acc_jem > acc_base - 0.03
-
-        uniform = buf.uniform(1000)
-        samples = sgld_sample(model, uniform, n_steps=100, step_size=1.0, generator=torch.Generator().manual_seed(4))
-        with torch.no_grad():
-            e_data = model.energy(x_test).mean().item()
-            e_uniform = model.energy(uniform).mean().item()
-            e_sgld = model.energy(samples).mean().item()
-        assert e_sgld < e_uniform
-        # The checks below hold only for a trained EBM. With gen_weight=0 (a plain classifier, same seeds)
-        # the energy falls without bound away from the data: E(data) -4.96 > E(uniform) -7.00, the SGLD
-        # samples reach E -694.5 at mean norm 261, and the buffer drifts to norm ~820. With JEM's
-        # contrastive term: E(data) -0.99 < E(uniform) -0.83, E(sgld) -1.04 at mean norm 1.60.
-        assert e_data < e_uniform  # the data region is more probable than uniform noise
-        assert abs(e_sgld - e_data) < 0.5  # SGLD samples sit at the data's energy level, not far below it
-        assert samples.norm(dim=1).mean() < 3.0  # data mean norm is 1.83; samples stay in the data region
-        assert buf.buffer.norm(dim=1).mean() < 3.0  # persistent chains stay bounded too
-
-        changed = (buf.buffer - initial).abs().sum(1) > 0
-        assert changed.float().mean() > 0.9  # 600 x 128 draws from 2000 slots touch nearly all of them
 
 
 # --------------------------------------------------------------------------- VQ-VAE

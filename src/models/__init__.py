@@ -16,7 +16,6 @@ from .registry import MODEL_REGISTRY, get_model, register_model
 from .sets import *  # noqa: F403
 from .spiking import *  # noqa: F403
 from .time_series import TimeSeriesBackbone
-from .unconventional import *  # noqa: F403
 
 __all__ = [
     "MODEL_REGISTRY",

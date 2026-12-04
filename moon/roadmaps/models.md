@@ -27,10 +27,8 @@ Model library and its factories/registries. Implementation lives in [`src/models
 
 ## §5 — 2026 model families
 
-Landed (see [`docs/new_models.md`](../../docs/new_models.md)): subquadratic sequence models, set models,
-generative models (Flow Matching, NCSN, JEM, VQ-VAE), statistical models, unsupervised additions and
-unconventional learners. Open follow-ups:
+Landed (see [`docs/new_models.md`](../../docs/new_models.md)): set models,
+generative models (Flow Matching, NCSN, VQ-VAE), statistical models, unsupervised additions. Open follow-ups:
 
 - [ ] Hydra config groups for the new families (they have config dataclasses / constructor defaults only).
 - [ ] API_REFERENCE rows for the new families.
-- [ ] Multiclass GP classification and the fast sequential RVM.

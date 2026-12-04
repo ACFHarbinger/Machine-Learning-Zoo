@@ -17,7 +17,7 @@ coverage config under [`git/`](../git/).
 | [AGENTS.md](AGENTS.md) | The Agent / Persona / Sidecar system (feature doc) |
 | [API_REFERENCE.md](API_REFERENCE.md) | Public API reference |
 | [NCO developer guide](nco.md) | Routing environments, NCO models and their RL training |
-| [new_models.md](new_models.md) | New model families: subquadratic sequence models, set models, generative, statistical, unsupervised and unconventional learners |
+| [new_models.md](new_models.md) | New model families: set models, generative, statistical and unsupervised |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 
 ## Roadmaps

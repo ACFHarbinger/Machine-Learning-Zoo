@@ -11,12 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Sequence models: RWKV, RetNet, Gated DeltaNet, minGRU, minLSTM and Neural CDE (`src/models/recurrent`), also available through `create_deep_model`.
-- Set models: Deep Sets, Set Transformer, Perceiver, Slot Attention, Conditional Neural Process and EGNN (`src/models/sets`).
-- Generative models: conditional Flow Matching, NCSN, JEM and VQ-VAE.
-- Statistical models (`src/models/statistical`): Gaussian-process regression and classification, Relevance Vector Machines, Kalman filter / RTS smoother / particle filter, HMM, linear-chain CRF, and split / quantile / adaptive-set / adaptive-online conformal prediction.
-- Unsupervised: Fuzzy ART, Fuzzy ARTMAP, Growing Neural Gas, spectral clustering, Affinity Propagation, NMF, Isomap and LLE (also in `HelperModelFactory`).
-- Unconventional learners: B-spline KAN, ANFIS, CMAC, GMDH, hyperdimensional computing, symbolic regression and the Tsetlin machine. Guide for all the non-NCO additions: docs/new_models.md.
+- Set models: Deep Sets, Set Transformer, Perceiver, Slot Attention and Conditional Neural Process (`src/models/sets`).
+- Generative models: conditional Flow Matching, NCSN and VQ-VAE.
+- Statistical models (`src/models/statistical`): Gaussian-process regression and classification, and conformal prediction.
+- Unsupervised: spectral clustering, Affinity Propagation, NMF, Isomap and LLE (also in `HelperModelFactory`).
 - **Knowledge Distillation**: Support for teacher-student training with KL-Divergence loss in `PiLightningModule`.
 - **Experiment Tracking**: Integration with WandB and MLflow for deeper observability in `TrainingOrchestrator`.
 - **Performance**: Upgraded core dependencies and resolved compatibility issues between `peft` and `transformers`.
