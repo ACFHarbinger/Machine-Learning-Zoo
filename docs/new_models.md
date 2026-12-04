@@ -1,6 +1,6 @@
 # New model families (2026 additions)
 
-This page covers the model families added outside the NCO work (that has its own guide, [nco.md](nco.md)). Every
+This page covers the model families. Every
 model below is registered with `MODEL_REGISTRY` (`src.models.registry.register_model`) under the name in
 backticks, so `get_model("<name>", ...)` builds it after `import src.models`. Papers are cited by title, year and
 arXiv id or DOI; each module docstring lists the exact equations it follows and any departure from the paper.

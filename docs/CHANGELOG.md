@@ -11,15 +11,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- NCO foundation: plain-torch routing envs `src/envs/routing` (tsp, cvrp, op, pctsp; auto-discovered), model-agnostic NCO layer `src/models/nco` (policy contract, autoregressive / non-autoregressive / improvement bases, decoding strategies, shared subnets), and RL training `src/pipeline/nco` (REINFORCE with none/exponential/mean/pomo/rollout/critic/shared/warmup baselines, evaluation with problem cost and optimality gap, optional Lightning wrapper). Guide: docs/nco.md.
-- NCO: Attention Model, Sym-NCO, Pointer Network, POMO and Sym-NCO training, state augmentation, and the pdp / spctsp environments.
-- NCO: MatNet (ATSP), MDAM and PolyNet ported with the ATSP env and the mdam/polynet training algorithms.
-- NCO: sparsely-gated MoE building blocks, MoE / temporal attention model / hybrid policies (the hybrid two-stage policy is a reduced port), and the MVMoE_AM / MVMoE_POMO algorithms.
-- NCO: DeepACO, GFACS (+ "gfacs" trajectory-balance algorithm), NAR-GNN and GLOP heatmap models ported from WSmart-Route (plain torch, no torch_geometric).
-- NCO: improvement models DACT, N2S, NeuOpt (nco_dact / nco_n2s / nco_neuopt), the tsp_kopt improvement env and the PPO trainer (ppo), adapted from WSmart-Route.
-- NCO: Active Search / EAS test-time search; A2C, imitation, adaptive imitation, DR-GRPO, GSPO, SAPO, GDPO trainers; imitation losses; potential-based reward shaping (ported from WSmart-Route).
-- NCO: meta-learning port: reward-weight hypernetwork (nco_hypernetwork), weight-adjustment RNN (nco_weight_adjustment_rnn), HRL manager (nco_hrl_manager) with the op_required worker env, meta strategies (rnn/rwa, bandit, tdl, hypernet, morl) and the "hrl" / "meta_rl" NCO algorithms.
-- NCO: graph encoders GAT/GAC/GCN/GGAC/MLP/TGC, component factories by name with GraphEncoderAdapter, and SDPA MultiHeadFlashAttention (src/models/nco/subnets/{encoders,factories,modules/flash_attention.py}), ported from WSmart-Route.
 - Sequence models: RWKV, RetNet, Gated DeltaNet, minGRU, minLSTM and Neural CDE (`src/models/recurrent`), also available through `create_deep_model`.
 - Set models: Deep Sets, Set Transformer, Perceiver, Slot Attention, Conditional Neural Process and EGNN (`src/models/sets`).
 - Generative models: conditional Flow Matching, NCSN, JEM and VQ-VAE.

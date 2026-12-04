@@ -25,18 +25,3 @@ Gymnasium environments, action policies, and training pipelines. Implementation 
 ## §4 — Integration
 
 - [ ] Keep the Gymnasium interface stable for the Rust simulation core (nglab consumes it).
-
-## §5 — Neural combinatorial optimisation (`src/envs/routing`, `src/models/nco`, `src/pipeline/nco`)
-
-Landed (see [`docs/nco.md`](../../docs/nco.md) and the CHANGELOG): routing envs (tsp, cvrp, op, pctsp, pdp,
-spctsp, atsp, tsp_kopt, op_required), the policy contract and decoding strategies, 25 NCO models and 18 training
-algorithms. Open follow-ups:
-
-- [ ] Port the deep graph attention decoder (`DeepGATDecoder`) and the attention model's `DeepDecoderPolicy`;
-      register it for the factory names `deep` / `gat` / `graph_attention`.
-- [ ] Finish the hybrid two-stage policy: the HGS / ALNS / neural-ACO initial solvers, the remaining 19
-      operators and the removed-node buffer (it is a reduced, TSP-only port today).
-- [ ] pdp: padding a finished episode with the depot grows `tour_length` (reward unaffected); make it a no-op and
-      add pdp to `tests/unit/nco/test_envs.py`.
-- [ ] Learning tests for N2S, NeuOpt, MatNet, MDAM and PolyNet (only smoke-tested today); GPU paths untested.
-- [ ] Hydra config groups for the NCO envs, models and algorithms.
