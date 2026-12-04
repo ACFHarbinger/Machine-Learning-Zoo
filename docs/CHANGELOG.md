@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Set models: Deep Sets, Set Transformer, Perceiver, Slot Attention and Conditional Neural Process (`src/models/sets`).
+- Generative models: conditional Flow Matching, NCSN and VQ-VAE.
+- Statistical models (`src/models/statistical`): Gaussian-process regression and classification, and conformal prediction.
+- Unsupervised: spectral clustering, Affinity Propagation, NMF, Isomap and LLE (also in `HelperModelFactory`).
 - **Knowledge Distillation**: Support for teacher-student training with KL-Divergence loss in `PiLightningModule`.
 - **Experiment Tracking**: Integration with WandB and MLflow for deeper observability in `TrainingOrchestrator`.
 - **Performance**: Upgraded core dependencies and resolved compatibility issues between `peft` and `transformers`.

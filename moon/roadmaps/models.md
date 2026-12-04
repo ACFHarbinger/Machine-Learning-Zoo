@@ -24,3 +24,11 @@ Model library and its factories/registries. Implementation lives in [`src/models
 
 - [ ] New architectures land here with a registry entry, a config dataclass, a Docs/API reference
       row, and a CHANGELOG note.
+
+## §5 — 2026 model families
+
+Landed (see [`docs/new_models.md`](../../docs/new_models.md)): set models,
+generative models (Flow Matching, NCSN, VQ-VAE), statistical models, unsupervised additions. Open follow-ups:
+
+- [ ] Hydra config groups for the new families (they have config dataclasses / constructor defaults only).
+- [ ] API_REFERENCE rows for the new families.

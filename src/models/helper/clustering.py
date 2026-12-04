@@ -3,14 +3,19 @@
 Clustering models for NGLab.
 """
 
+from __future__ import annotations
+
 from typing import Any
 
+from ...utils.registry import register_model
 from ..mac.base import ClassicalModel
+from .clustering_algorithm.affinity_propagation import AffinityPropagationAlgorithm
 from .clustering_algorithm.dbscan import DBSCANAlgorithm
 from .clustering_algorithm.gmm import GMMAlgorithm
 from .clustering_algorithm.hierarchical import HierarchicalClusteringAlgorithm
 from .clustering_algorithm.kmeans import KMeansAlgorithm
 from .clustering_algorithm.kmedians import KMediansAlgorithm
+from .clustering_algorithm.spectral import SpectralClusteringAlgorithm
 
 
 class ClusteringModel(ClassicalModel):
@@ -60,8 +65,6 @@ class GMMModel(ClusteringModel):
 class EMModel(GMMModel):
     """Expectation Maximisation (EM) clustering. Alias for Gaussian Mixture Model."""
 
-    pass
-
 
 class KMediansModel(ClusteringModel):
     """K-Medians clustering model wrapper."""
@@ -70,3 +73,38 @@ class KMediansModel(ClusteringModel):
         """Initialize KMediansModel."""
         super().__init__()
         self.model = KMediansAlgorithm(n_clusters=n_clusters, **kwargs)
+
+
+@register_model("spectral_clustering")
+class SpectralClusteringModel(ClusteringModel):
+    """Normalised spectral clustering (``L_sym`` + row normalisation + k-means) wrapper.
+
+    ``forward`` on new points returns the label of the nearest training sample.
+    """
+
+    def __init__(self, n_clusters: int = 8, **kwargs: Any) -> None:
+        """Initialise SpectralClusteringModel.
+
+        Args:
+            n_clusters: Number of clusters.
+            **kwargs: Forwarded to :class:`SpectralClusteringAlgorithm` (``affinity``, ``n_neighbors``, ``gamma``,
+                ``mutual``, ``eigen_solver``, ``n_init``, ``random_state``).
+        """
+        super().__init__()
+        self.model = SpectralClusteringAlgorithm(n_clusters=n_clusters, **kwargs)
+
+
+@register_model("affinity_propagation")
+class AffinityPropagationModel(ClusteringModel):
+    """Affinity Propagation (exemplar message passing) wrapper; new points go to their nearest exemplar."""
+
+    def __init__(self, damping: float = 0.5, preference: float | None = None, **kwargs: Any) -> None:
+        """Initialise AffinityPropagationModel.
+
+        Args:
+            damping: Message damping factor in ``[0.5, 1)``.
+            preference: Self-similarity; ``None`` uses the median similarity.
+            **kwargs: Forwarded to :class:`AffinityPropagationAlgorithm`.
+        """
+        super().__init__()
+        self.model = AffinityPropagationAlgorithm(damping=damping, preference=preference, **kwargs)

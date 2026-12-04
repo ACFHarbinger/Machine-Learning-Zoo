@@ -15,18 +15,23 @@ from .helper.association_rule import (
     FPGrowthModel,
 )
 from .helper.clustering import (
+    AffinityPropagationModel,
     DBSCANModel,
     EMModel,
     GMMModel,
     HierarchicalClusteringModel,
     KMeansModel,
     KMediansModel,
+    SpectralClusteringModel,
 )
 from .helper.dim_reduction import (
     FDAModel,
+    IsomapModel,
     LDAModel,
+    LLEModel,
     MDAModel,
     MDSModel,
+    NMFModel,
     PCAModel,
     PCRModel,
     PLSRModel,
@@ -52,6 +57,8 @@ class HelperModelFactory:
         HelperModelType.GMM.value: GMMModel,
         HelperModelType.EM.value: EMModel,
         HelperModelType.KMEDIANS.value: KMediansModel,
+        HelperModelType.SPECTRAL_CLUSTERING.value: SpectralClusteringModel,
+        HelperModelType.AFFINITY_PROPAGATION.value: AffinityPropagationModel,
         # Dimensionality Reduction
         HelperModelType.PCA.value: PCAModel,
         HelperModelType.TSNE.value: TSNEModel,
@@ -65,6 +72,9 @@ class HelperModelFactory:
         HelperModelType.QDA.value: QDAModel,
         HelperModelType.FDA.value: FDAModel,
         HelperModelType.UMAP.value: UMAPModel,
+        HelperModelType.NMF.value: NMFModel,
+        HelperModelType.ISOMAP.value: IsomapModel,
+        HelperModelType.LLE.value: LLEModel,
         # Association Rule Learning
         HelperModelType.APRIORI.value: AprioriModel,
         HelperModelType.FPGROWTH.value: FPGrowthModel,

@@ -66,7 +66,6 @@ class Backbone(nn.Module, ABC):
 BACKBONE_REGISTRY: dict[str, type[Backbone]] = {}
 
 
-from collections.abc import Callable
 
 
 def register_backbone(name: str) -> Callable[[type[Backbone]], type[Backbone]]:

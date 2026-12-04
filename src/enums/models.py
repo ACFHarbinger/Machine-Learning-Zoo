@@ -106,6 +106,8 @@ class HelperModelType(Enum):
     GMM = "gmm"
     EM = "em"
     KMEDIANS = "kmedians"
+    SPECTRAL_CLUSTERING = "spectral_clustering"
+    AFFINITY_PROPAGATION = "affinity_propagation"
     # Dimensionality Reduction
     PCA = "pca"
     TSNE = "tsne"
@@ -119,6 +121,9 @@ class HelperModelType(Enum):
     QDA = "qda"
     FDA = "fda"
     UMAP = "umap"
+    NMF = "nmf"
+    ISOMAP = "isomap"
+    LLE = "lle"
     # Association Rule Learning
     APRIORI = "apriori"
     FPGROWTH = "fpgrowth"

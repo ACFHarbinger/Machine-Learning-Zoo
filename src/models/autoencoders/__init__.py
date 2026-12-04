@@ -7,6 +7,7 @@ A collection of Autoencoder implementations for representation learning:
 - Sparse AutoEncoder (SAE)
 - Stacked AutoEncoder
 - Variational AutoEncoder (VAE)
+- Vector-Quantised VAE (VQ-VAE)
 """
 
 from .ae import AutoEncoder
@@ -14,11 +15,14 @@ from .dae import DenoisingAE
 from .sae import SparseAE
 from .stacked_ae import StackedAutoEncoder
 from .vae import VAE
+from .vqvae import VQVAE, VectorQuantizer
 
 __all__ = [
     "VAE",
+    "VQVAE",
     "AutoEncoder",
     "DenoisingAE",
     "SparseAE",
     "StackedAutoEncoder",
+    "VectorQuantizer",
 ]
