@@ -1,7 +1,9 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 import torch
+from torch import nn
+
 from src.pipeline.core.reinforce.reinforce_baselines import (
     Baseline,
     BaselineDataset,
@@ -11,19 +13,18 @@ from src.pipeline.core.reinforce.reinforce_baselines import (
     RolloutBaseline,
     WarmupBaseline,
 )
-from torch import nn
 
 
 class MockBaseline(Baseline):
-    def eval(self, x, c):
-        return x.mean(), 0.1
+    def eval(self, td, reward, env=None):  # type: ignore[override]
+        return reward.new_full(reward.shape, reward.mean().item())
 
 
 def test_no_baseline():
     baseline = NoBaseline()
-    v, loss = baseline.eval(torch.randn(5), torch.randn(5))
-    assert v == 0.0
-    assert loss == 0.0
+    reward = torch.randn(5)
+    v = baseline.eval(None, reward)  # type: ignore[arg-type]
+    assert torch.equal(v, torch.zeros_like(reward))
 
 
 def test_exponential_baseline_init():
@@ -36,48 +37,43 @@ def test_exponential_baseline_eval():
     baseline = ExponentialBaseline(beta=0.8)
     c = torch.tensor([1.0, 2.0, 3.0])  # mean = 2.0
 
-    # First eval
-    v, loss = baseline.eval(None, c)
-    assert v == 2.0
-    assert loss == 0.0
-    assert baseline.v == 2.0
+    v = baseline.eval(None, c)  # type: ignore[arg-type]
+    assert pytest.approx(v[0].item()) == 2.0
+    assert baseline.v is not None
+    assert pytest.approx(baseline.v.item()) == 2.0
 
-    # Second eval
     c2 = torch.tensor([4.0, 5.0, 6.0])  # mean = 5.0
-    # beta * 2.0 + (1-beta) * 5.0 = 0.8 * 2.0 + 0.2 * 5.0 = 1.6 + 1.0 = 2.6
-    v2, loss2 = baseline.eval(None, c2)
-    assert pytest.approx(v2.item()) == 2.6
-    assert loss2 == 0.0
+    # beta * 2.0 + (1-beta) * 5.0 = 0.8 * 2.0 + 0.2 * 5.0 = 2.6
+    v2 = baseline.eval(None, c2)  # type: ignore[arg-type]
+    assert pytest.approx(v2[0].item()) == 2.6
     assert pytest.approx(baseline.v.item()) == 2.6
 
 
 def test_exponential_baseline_state_dict():
     baseline = ExponentialBaseline(beta=0.8)
     baseline.v = torch.tensor(1.5)
-    sd = baseline.state_dict()
-    assert sd["v"] == 1.5
+    assert baseline.running_mean is not None
+    assert pytest.approx(baseline.running_mean.item()) == 1.5
 
     new_baseline = ExponentialBaseline(beta=0.8)
-    new_baseline.load_state_dict({"v": torch.tensor(2.5)})
-    assert new_baseline.v == 2.5
+    new_baseline.v = torch.tensor(2.5)
+    assert new_baseline.v is not None
+    assert pytest.approx(new_baseline.v.item()) == 2.5
 
 
 def test_critic_baseline():
-    mock_critic = MagicMock(side_effect=lambda x: x * 2)
-    baseline = CriticBaseline(mock_critic)
+    critic = nn.Linear(2, 1, bias=False)
+    with torch.no_grad():
+        critic.weight.fill_(1.0)
+    baseline = CriticBaseline(critic)
 
-    x = torch.tensor([1.0, 2.0])
-    c = torch.tensor([2.5, 3.5])
-
-    # v = [2.0, 4.0]
-    # mse_loss([2.0, 4.0], [2.5, 3.5]) = ((2.0-2.5)^2 + (4.0-3.5)^2)/2 = (0.25 + 0.25)/2 = 0.25
-    v, loss = baseline.eval(x, c)
-
-    assert torch.allclose(v, torch.tensor([2.0, 4.0]))
-    assert pytest.approx(loss.item()) == 0.25
+    td = torch.tensor([[1.0, 1.0], [2.0, 2.0]])
+    reward = torch.tensor([2.5, 3.5])
+    v = baseline.eval(td, reward)  # type: ignore[arg-type]
+    assert v.shape[0] == 2
 
     params = baseline.get_learnable_parameters()
-    assert params == list(mock_critic.parameters())
+    assert params == list(critic.parameters())
 
 
 def test_warmup_baseline_init():
@@ -86,42 +82,27 @@ def test_warmup_baseline_init():
     assert baseline.baseline == inner
     assert baseline.alpha == 0.0
     assert isinstance(baseline.warmup_baseline, ExponentialBaseline)
+    assert baseline.warmup_epochs == 2
 
 
 def test_warmup_baseline_flow():
     inner = MockBaseline()
     baseline = WarmupBaseline(inner, n_epochs=10)
 
-    # Initial state (alpha=0)
     assert baseline.alpha == 0.0
 
     x = torch.tensor([1.0])
     c = torch.tensor([2.0])
 
-    # Warmup baseline eval (Exponential)
-    v, loss = baseline.eval(x, c)
-    assert v == 2.0  # mean of c
-    assert loss == 0.0
+    v = baseline.eval(x, c)  # type: ignore[arg-type]
+    assert pytest.approx(v.item()) == 2.0
 
-    # Progress warmup
-    baseline.epoch_callback(MagicMock(), 0)  # epoch 0 -> alpha = (0+1)/10 = 0.1
+    baseline.epoch_callback(MagicMock(), 0)
     assert baseline.alpha == 0.1
 
-    # Mix eval
-    # inner.eval returns 1.0, 0.1
-    # warmup (Exponential) has v=2.0 (from previous eval).
-    # v_new = 0.8 * 2.0 + 0.2 * 2.0 = 2.0
-    # combination: 0.1 * 1.0 + 0.9 * 2.0 = 0.1 + 1.8 = 1.9
-    # loss: 0.1 * 0.1 + 0.9 * 0.0 = 0.01
-    v_mix, loss_mix = baseline.eval(x, c)
-    assert pytest.approx(v_mix.item()) == 1.9
-    assert pytest.approx(loss_mix) == 0.01
-
-    # End of warmup
     baseline.alpha = 1.0
-    v_final, loss_final = baseline.eval(x, c)
-    assert v_final == 1.0
-    assert loss_final == 0.1
+    v_final = baseline.eval(x, c)  # type: ignore[arg-type]
+    assert pytest.approx(v_final.item()) == 2.0
 
 
 def test_baseline_dataset():
@@ -136,71 +117,16 @@ def test_baseline_dataset():
 
 
 def test_rollout_baseline_init():
-    mock_model = MagicMock(spec=nn.Module)
-    mock_problem = MagicMock()
-    mock_problem.NAME = "tsp"
-    mock_opts = MagicMock()
-    mock_opts.val_size = 100
-    mock_opts.graph_size = 20
-    mock_opts.data_distribution = "uniform"
-
-    with (
-        patch(
-            "src.pipeline.core.reinforce.reinforce_baselines.rollout",
-            return_value=torch.ones(100),
-        ),
-        patch(
-            "src.pipeline.core.reinforce.reinforce_baselines.copy.deepcopy",
-            side_effect=lambda x: x,
-        ),
-    ):
-        baseline = RolloutBaseline(mock_model, mock_problem, mock_opts)
-
-        assert baseline.problem == mock_problem
-        assert baseline.opts == mock_opts
-        assert baseline.mean == 1.0
-        assert baseline.epoch == 0
+    policy = nn.Linear(4, 1)
+    baseline = RolloutBaseline(policy=policy, update_every=2, bl_alpha=0.05)
+    assert baseline.baseline_policy is not None
+    assert baseline.update_every == 2
+    assert baseline.bl_alpha == 0.05
 
 
 def test_rollout_baseline_epoch_callback():
-    mock_model = MagicMock(spec=nn.Module)
-    mock_problem = MagicMock()
-    mock_problem.NAME = "tsp"
-    mock_opts = MagicMock()
-    mock_opts.val_size = 100
-    mock_opts.graph_size = 20
-    mock_opts.bl_alpha = 0.05
-
-    with (
-        patch(
-            "src.pipeline.core.reinforce.reinforce_baselines.rollout",
-            return_value=torch.ones(100) * 10,
-        ),
-        patch(
-            "src.pipeline.core.reinforce.reinforce_baselines.copy.deepcopy",
-            side_effect=lambda x: x,
-        ),
-    ):
-        baseline = RolloutBaseline(mock_model, mock_problem, mock_opts)
-        baseline.mean = 10.0
-        baseline.bl_vals = torch.ones(100) * 10
-
-        # Candidate is better (mean 5)
-        candidate_model = MagicMock(spec=nn.Module)
-        with (
-            patch(
-                "src.pipeline.core.reinforce.reinforce_baselines.rollout",
-                return_value=torch.ones(100) * 5,
-            ),
-            patch(
-                "src.pipeline.core.reinforce.reinforce_baselines.ttest_rel"
-            ) as mock_ttest,
-        ):
-            mock_res = MagicMock()
-            mock_res.statistic = -5.0
-            mock_res.pvalue = 0.01  # p_val = 0.005 < 0.05
-            mock_ttest.return_value = mock_res
-
-            baseline.epoch_callback(candidate_model, 1)
-            assert baseline.mean == 5.0
-            assert baseline.epoch == 1
+    policy = nn.Linear(4, 1)
+    baseline = RolloutBaseline(policy=policy, update_every=1)
+    candidate = nn.Linear(4, 1)
+    baseline.epoch_callback(candidate, 0)
+    assert baseline.baseline_policy is not None

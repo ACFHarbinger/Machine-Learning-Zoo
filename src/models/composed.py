@@ -6,14 +6,15 @@ Builds complete models by combining backbones with task-specific heads.
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import torch
 from torch import nn
 
+from ..configs.wrappers import ComposedModelConfig
 from .backbones import BACKBONE_REGISTRY, Backbone, BackboneConfig
 from .heads import HEAD_REGISTRY, Head, HeadConfig
-from ..configs.wrappers import ComposedModelConfig
 
 __all__ = ["ComposedModel", "ComposedModelConfig", "build_model"]
 
@@ -107,26 +108,40 @@ def build_model(
     backbone_cls = BACKBONE_REGISTRY[backbone_name]
     head_cls = HEAD_REGISTRY[head_name]
 
-    # Find the config class for backbone
-    # Look for a config class with matching name pattern
-    config_class = BackboneConfig
-    for attr_name in dir(backbone_cls):
-        if "Config" in attr_name:
-            config_class = getattr(backbone_cls, attr_name, BackboneConfig)
-            break
-
-    # Build components
+    config_class = _resolve_config_class(backbone_cls, BackboneConfig)
     backbone = backbone_cls(config_class(**backbone_config))
 
     # Ensure head knows backbone output dim
     head_config.setdefault("input_dim", backbone.output_dim)
 
-    head_config_class = HeadConfig
-    for attr_name in dir(head_cls):
-        if "Config" in attr_name:
-            head_config_class = getattr(head_cls, attr_name, HeadConfig)
-            break
-
+    head_config_class = _resolve_config_class(head_cls, HeadConfig)
     head = head_cls(head_config_class(**head_config))
 
     return ComposedModel(backbone, head, freeze_backbone=freeze_backbone)
+
+
+def _resolve_config_class(component_cls: type, default: type) -> type:
+    """Pick the sibling ``*Config`` dataclass for a registered backbone or head.
+
+    ``dir(cls)`` does not include module-level config dataclasses, so a scan of
+    the defining module is required. Prefer ``<ClassName>Config`` when present.
+    """
+    explicit = getattr(component_cls, "config_class", None) or getattr(
+        component_cls, "Config", None
+    )
+    if isinstance(explicit, type) and explicit is not default:
+        return explicit
+
+    module = sys.modules.get(component_cls.__module__)
+    if module is None:
+        return default
+
+    preferred = f"{component_cls.__name__}Config"
+    candidate = getattr(module, preferred, None)
+    if isinstance(candidate, type):
+        return candidate
+
+    for name, obj in vars(module).items():
+        if name.endswith("Config") and isinstance(obj, type) and obj is not default:
+            return obj
+    return default

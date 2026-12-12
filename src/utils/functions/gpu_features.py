@@ -58,9 +58,9 @@ class GPUFeatureEngineer:
         else:
             x = data.view(data.shape[0], 1, data.shape[1])
 
-        # Padding for causal convolution (only look back)
-        # Pad left by window-1
-        x_pad = torch.nn.functional.pad(x, (window - 1, 0))
+        # Causal pad with the first observation so a constant series stays constant
+        # (zero-pad made short vs long SMAs disagree during warmup).
+        x_pad = torch.nn.functional.pad(x, (window - 1, 0), mode="replicate")
 
         # Conv1d
         ma = torch.nn.functional.conv1d(x_pad, kernel)
@@ -139,7 +139,9 @@ class GPUFeatureEngineer:
         if data.dim() == 1:
             delta = torch.cat([torch.zeros(1, device=data.device), delta])
         else:
-            delta = torch.cat([torch.zeros((data.shape[0], 1), device=data.device), delta], dim=1)
+            delta = torch.cat(
+                [torch.zeros((data.shape[0], 1), device=data.device), delta], dim=1
+            )
 
         gain = torch.max(delta, torch.zeros_like(delta))
         loss = torch.abs(torch.min(delta, torch.zeros_like(delta)))
@@ -193,14 +195,18 @@ class GPUFeatureEngineer:
 
         # 3. Variance = SMA_sq - SMA^2
         var = sma_sq - sma**2
-        std = torch.sqrt(torch.clamp(var, min=0))  # clamp to avoid negative due to precision
+        std = torch.sqrt(
+            torch.clamp(var, min=0)
+        )  # clamp to avoid negative due to precision
 
         upper = sma + (std * num_std)
         lower = sma - (std * num_std)
 
         return upper, sma, lower
 
-    def compute_imbalance(self, bid_vol: torch.Tensor, ask_vol: torch.Tensor) -> torch.Tensor:
+    def compute_imbalance(
+        self, bid_vol: torch.Tensor, ask_vol: torch.Tensor
+    ) -> torch.Tensor:
         """
         Calculate Order Book Imbalance.
         (BidVol - AskVol) / (BidVol + AskVol)
@@ -209,7 +215,9 @@ class GPUFeatureEngineer:
         ask_vol = self._to_tensor(ask_vol)
         return (bid_vol - ask_vol) / (bid_vol + ask_vol + 1e-10)
 
-    def compute_spread(self, best_bid: torch.Tensor, best_ask: torch.Tensor) -> torch.Tensor:
+    def compute_spread(
+        self, best_bid: torch.Tensor, best_ask: torch.Tensor
+    ) -> torch.Tensor:
         """Calculate Relative Spread: (Ask - Bid) / MidPrice."""
         best_bid = self._to_tensor(best_bid)
         best_ask = self._to_tensor(best_ask)
@@ -234,7 +242,9 @@ class GPUFeatureEngineer:
 
         return sum_pv / (sum_vol + 1e-10)
 
-    def compute_price_momentum(self, prices: torch.Tensor, window: int = 10) -> torch.Tensor:
+    def compute_price_momentum(
+        self, prices: torch.Tensor, window: int = 10
+    ) -> torch.Tensor:
         """Calculate price momentum (rate of change)."""
         prices = self._to_tensor(prices)
         return (prices - prices.roll(window)) / (prices.roll(window) + 1e-10)

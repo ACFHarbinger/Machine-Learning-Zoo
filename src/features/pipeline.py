@@ -61,7 +61,9 @@ class FeaturePipeline(BaseEstimator, TransformerMixin):
         self.selector: Any = None
         self.feature_names: list[str] = []
 
-    def fit(self, x: pd.DataFrame | np.ndarray[Any, Any], y: Any = None) -> "FeaturePipeline":
+    def fit(
+        self, x: pd.DataFrame | np.ndarray[Any, Any], y: Any = None
+    ) -> "FeaturePipeline":
         """
         Fit the pipeline components (e.g., scalers) on historical data.
 
@@ -98,13 +100,17 @@ class FeaturePipeline(BaseEstimator, TransformerMixin):
 
         # Clean NaNs before fitting scaler
         self.scaler.fit(full_features)
+        # Select on the same representation ``transform`` emits (scaled features).
+        # Fitting VarianceThreshold on raw features then applying it to scaled
+        # columns keeps near-constant inputs because scaling inflates variance.
+        scaled_for_select = self.scaler.transform(full_features)
 
         # 4. Fit Selector
         if self.selection_method == "variance":
             from sklearn.feature_selection import VarianceThreshold
 
             self.selector = VarianceThreshold(threshold=self.selection_threshold)
-            self.selector.fit(full_features)
+            self.selector.fit(scaled_for_select)
         elif self.selection_method == "mi":
             from sklearn.feature_selection import SelectKBest, mutual_info_regression
 
@@ -113,7 +119,9 @@ class FeaturePipeline(BaseEstimator, TransformerMixin):
             self.selector = SelectKBest(
                 mutual_info_regression, k=self.selection_params.get("n_features", 10)
             )
-            self.selector.fit(full_features, y if y is not None else full_features.iloc[:, 0])
+            self.selector.fit(
+                full_features, y if y is not None else full_features.iloc[:, 0]
+            )
         elif self.selection_method == "rfecv":
             from sklearn.ensemble import RandomForestRegressor
 
@@ -232,10 +240,13 @@ class FeaturePipeline(BaseEstimator, TransformerMixin):
             lob_features["imbalance"] = (
                 self.gpu_engineer.compute_imbalance(bid_v, ask_v).cpu().numpy()
             )
-            lob_features["spread"] = self.gpu_engineer.compute_spread(bid_p, ask_p).cpu().numpy()
+            lob_features["spread"] = (
+                self.gpu_engineer.compute_spread(bid_p, ask_p).cpu().numpy()
+            )
             lob_features["vwap"] = (
                 self.gpu_engineer.compute_vwap(
-                    close_tensor, df["volume"].values if "volume" in df.columns else bid_v
+                    close_tensor,
+                    df["volume"].values if "volume" in df.columns else bid_v,
                 )
                 .cpu()
                 .numpy()

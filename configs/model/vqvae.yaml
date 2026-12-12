@@ -1,0 +1,5 @@
+# VQ-VAE — nearest-codebook quantisation (src.models.autoencoders.vqvae)
+name: vqvae
+input_dim: 8
+hidden_dim: 32
+codebook_size: 16

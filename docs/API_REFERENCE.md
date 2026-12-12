@@ -7,14 +7,32 @@ Welcome to the Machine Learning Zoo API Reference. This document provides an ove
 ### Models
 
 - `src.models.base`: Base classes for backbones and heads.
-- `src.models.time_series`: Time-series forecasting backbones.
-- `src.models.multi_modal`: Multi-modal (Vision-Language) backbones.
+- `src.models.composed`: `build_model(backbone_name, head_name, backbone_config, head_config)` — the public composition API.
+- `src.models.registry`: `MODEL_REGISTRY`, `get_model(name)`, `register_model`.
+- `src.models.time_series`: Time-series forecasting backbones (`TimeSeriesBackbone`).
+- `src.models.backbones.multimodal`: Multi-modal (Vision-Language) backbones.
+- `src.models.backbones`: Task-agnostic extractors (`transformer`, `lstm`, `mamba`, `conv`, HuggingFace).
+- `src.models.heads`: Task heads (`classification`, `regression`, `rl_policy`, `sequence`, `multi_agent_policy`).
+
+### 2026 model families
+
+See [`docs/new_models.md`](new_models.md) for papers, equations, and departures. Every name below is a `MODEL_REGISTRY` id.
+
+| Family | Registry names | Module |
+| :--- | :--- | :--- |
+| Set / point-cloud | `deep_sets`, `set_transformer`, `perceiver`, `slot_attention`, `slot_set_autoencoder`, `cnp` | `src.models.sets` |
+| Generative | `conditional_flow_matching`, `ncsn`, `vqvae` | `src.models.probabilistic`, `src.models.autoencoders.vqvae` |
+| Statistical | `gp_regressor`, `gp_classifier`, `split_conformal`, `cqr`, `aps_classifier`, `aci_regressor` | `src.models.statistical` |
+| Unsupervised extras | `spectral_clustering`, `affinity_propagation`, `nmf`, `isomap`, `lle` | `src.models.helper` |
+
+Hydra groups for the new families live under `configs/model/` (`deep_sets`, `set_transformer`, `perceiver`, `conditional_flow_matching`, `ncsn`, `vqvae`, `gp_regressor`).
 
 ### Training
 
-- `src.pipeline.training.trainer`: The `TrainingOrchestrator` for managing PyTorch Lightning training.
-- `src.pipeline.training.lightning_module`: Core PL module for all Zoo models.
-- `src.pipeline.training.fairness`: `FairnessAuditor` for detecting bias.
+- `src.pipeline.supervised_learning.core.supervised_learning`: `SLLightningModule`.
+- `src.pipeline.core.lightning.supervised_learning`: Stable import path (re-export).
+- `src.pipeline.fairness.engine`: `FairnessAuditor` for detecting bias.
+- `src.pipeline.hpo.dehb`: `DifferentialEvolutionHyperband`, `get_config_space`.
 
 ### Inference & API
 
@@ -24,8 +42,8 @@ Welcome to the Machine Learning Zoo API Reference. This document provides an ove
 
 ## Evaluation
 
-- `src.evaluation.evaluator`: Unified evaluation framework for diverse tasks.
-- `src.evaluation.benchmarks`: `ModelBenchmarker` for performance testing.
+- `src.pipeline.evaluation.engine`: Unified evaluation framework for diverse tasks.
+- `src.benchmark.benchmarks`: `ModelBenchmarker` for performance testing.
 
 ## Utilities
 

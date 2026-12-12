@@ -46,7 +46,10 @@ dependencies = [
     "gymnasium>=0.26.0",
     "huggingface-hub>=0.23.0",
     "stable-baselines3>=2.8.0",
-    "llama-cpp-python>=0.2.75",
+    # llama-cpp-python is optional: it needs a C++ toolchain to build from
+    # source and is import-guarded in src/models/sidecar_registry.py.
+    # Install with: uv sync --extra llm
+    "sentry-sdk>=1.40,<2",
     "transformers==5.5.3",
     "accelerate>=1.12.0",
     "bitsandbytes>=0.49.2",
@@ -110,6 +113,7 @@ dependencies = [
 [project.optional-dependencies]
 # From nglab's root pyproject.toml.
 cloud = ["boto3>=1.34.0", "google-cloud-storage>=2.14.0", "zstandard>=0.22.0"]
+llm = ["llama-cpp-python>=0.2.75"]
 
 [project.scripts]
 mlzoo = "main:main"

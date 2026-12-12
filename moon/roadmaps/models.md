@@ -17,8 +17,8 @@ Model library and its factories/registries. Implementation lives in [`src/models
 
 ## §3 — Coverage & tests
 
-- [ ] Shape/forward unit tests per family (CPU-only, tiny configs); `gpu`-marked tests for weights.
-- [ ] Golden-config smoke tests so factory wiring can't silently break.
+- [x] Shape/forward unit tests per family (CPU-only, tiny configs); `gpu`-marked tests for weights.
+- [x] Golden-config smoke tests so factory wiring can't silently break.
 
 ## §4 — Future
 
@@ -30,5 +30,5 @@ Model library and its factories/registries. Implementation lives in [`src/models
 Landed (see [`docs/new_models.md`](../../docs/new_models.md)): set models,
 generative models (Flow Matching, NCSN, VQ-VAE), statistical models, unsupervised additions. Open follow-ups:
 
-- [ ] Hydra config groups for the new families (they have config dataclasses / constructor defaults only).
-- [ ] API_REFERENCE rows for the new families.
+- [x] Hydra config groups for the new families (they have config dataclasses / constructor defaults only).
+- [x] API_REFERENCE rows for the new families.

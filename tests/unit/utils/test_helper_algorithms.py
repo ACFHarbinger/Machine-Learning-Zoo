@@ -14,7 +14,9 @@ def test_ml_factory_listing():
     assert "kmeans" in models
     assert "pca" in models
     assert "apriori" in models
-    assert len(models) == 21
+    assert "isomap" in models
+    assert "lle" in models
+    assert len(models) >= 21
 
 
 def test_clustering_via_factory():
@@ -30,8 +32,8 @@ def test_clustering_via_factory():
 
 
 def test_dim_reduction_via_factory():
-    X = torch.randn(20, 10)
-    y = torch.randint(0, 2, (20,))
+    X = torch.randn(80, 8)
+    y = torch.randint(0, 2, (80,))
 
     # n_samples is 50, perplexity must be less than 50
     # n_samples is 50, perplexity must be less than 50
@@ -65,7 +67,7 @@ def test_dim_reduction_via_factory():
             model.fit(X, None)
 
         out = model(X)
-        assert out.shape[0] == 20
+        assert out.shape[0] == X.shape[0]
         assert out.shape[1] >= 1
 
 

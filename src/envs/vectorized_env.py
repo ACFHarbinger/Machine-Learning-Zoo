@@ -1,4 +1,3 @@
-
 """
 Vectorized Trading Environment for Parallel Reinforcement Learning.
 
@@ -16,10 +15,10 @@ from numpy.typing import NDArray
 
 try:
     import nglab
-
-    HAS_NGLAB = True
 except ImportError:
-    HAS_NGLAB = False
+    nglab = None  # type: ignore[assignment]
+
+HAS_NGLAB = nglab is not None
 
 
 class VectorizedTradingEnv:

@@ -36,10 +36,65 @@ The system operates as a hybrid application with a core Python-based Machine Lea
 - `api/`: Interface definitions.
 - `ml_sidecar_main.py`: Entry point for the sidecar service.
 
-## Data Flow
+## Layering
 
-1.  **Request**: An IPC request (JSON) calls a method (e.g., `chat`).
-2.  **Handler**: `MlRequestHandler` parses the request.
-3.  **Engine**: `InferenceEngine` prepares the context (Persona, History).
-4.  **Model**: The request is processed by the loaded LLM or custom model.
-5.  **Response**: Output is streamed back via `NdjsonTransport`.
+```
+utils  ->  models (backbones, heads, registries)
+       ->  pipeline (Lightning trainers, HPO, RL, fairness, …)
+       ->  inference / api
+       ->  ipc sidecar (NDJSON over stdin/stdout)
+```
+
+`src/utils` has no dependency on models. Models depend on configs and utils.
+Training and inference depend on models. The sidecar and FastAPI layer sit on top
+and must not import training loops in the request path.
+
+## Backbone + Head + ComposedModel
+
+A **backbone** maps inputs to a shared feature tensor. A **head** maps those
+features to a task (logits, values, actions). `build_model(backbone_name, head_name, …)`
+in `src/models/composed.py` looks up both in `BACKBONE_REGISTRY` / `HEAD_REGISTRY`
+and wraps them in `ComposedModel`.
+
+This exists so transfer learning is a head swap, and so HPO can search architecture
+combinatorially without a class per pair.
+
+## Registries
+
+`@register_backbone("transformer")` / `@register_head("classification")` /
+`@register_pipeline("vae")` write into process-global dicts
+(`BACKBONE_REGISTRY`, `HEAD_REGISTRY`, `MODEL_REGISTRY`).
+Construction should go through `build_model` or `get_model`, not ad-hoc imports,
+so a missing decorator fails at lookup instead of at a distant call site.
+
+## Why NDJSON (not gRPC / REST / Unix sockets)
+
+The sidecar is a subprocess of a host binary. NDJSON over stdin/stdout:
+
+- needs no extra port or socket path
+- is language-agnostic and easy to debug (`tee` the stream)
+- frames naturally (one JSON object per line) without a schema compiler
+
+gRPC would add a stub toolchain and a listener; REST would need a bound port;
+a Unix socket still needs a path and lifecycle. NDJSON is enough for
+`inference.complete` request/response pairs.
+
+## How a request flows (`inference.complete`)
+
+1. Host writes one JSON line to the sidecar stdin (`NdjsonTransport`).
+2. `ml_sidecar_main` dispatches `inference.complete` to the request handler.
+3. The handler loads or reuses a `ComposedModel` (or GGUF/HF sidecar model).
+4. `src.pipeline.inference.cli` / the inference engine runs `model(x)` under `no_grad`.
+5. The result is wrapped as `{"status": "success", "prediction": …}` and printed
+   as one JSON line on stdout.
+
+## How training works (`training.start`)
+
+1. A Hydra `TrainConfig` selects algorithm, env, and model groups
+   (`src/configs/__init__.py` `register_configs`).
+2. `build_model` (or a pipeline module such as `SLLightningModule`) constructs
+   the network.
+3. A Lightning `Trainer` runs `fit`; callbacks write checkpoints under `output_dir`.
+4. Optional W&B / MLflow loggers attach through the orchestrator.
+
+See [`GLOSSARY.md`](GLOSSARY.md) for term definitions.

@@ -1,0 +1,7 @@
+# Perceiver — latent-array cross-attention (src.models.sets.perceiver)
+name: perceiver
+input_dim: 8
+output_dim: 1
+latent_dim: 16
+num_latents: 8
+depth: 1              # shared latent Transformer repeats

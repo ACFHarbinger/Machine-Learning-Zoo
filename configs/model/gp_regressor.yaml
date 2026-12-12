@@ -1,0 +1,3 @@
+# Exact Gaussian-process regressor (src.models.statistical.gaussian_process)
+name: gp_regressor
+kernel: rbf           # rbf | matern

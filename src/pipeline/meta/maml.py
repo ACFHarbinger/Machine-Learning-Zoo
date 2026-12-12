@@ -6,14 +6,13 @@ Integrates Model-Agnostic Meta-Learning with PyTorch Lightning training loop.
 
 import copy
 from collections.abc import Iterator
+from typing import Any
 
 import pytorch_lightning as pl
 import torch
 from torch import nn
 from torch.optim import Optimizer
 
-
-from typing import Any
 from ..base import BaseModule
 
 
@@ -28,20 +27,39 @@ class MAMLLightningModule(BaseModule):
     def __init__(
         self,
         model: nn.Module,
-        cfg: dict[str, Any],
+        cfg: dict[str, Any] | None = None,
+        inner_lr: float | None = None,
+        outer_lr: float | None = None,
+        inner_steps: int | None = None,
+        meta_batch_size: int | None = None,
+        **kwargs: Any,
     ) -> None:
         """
         Initialize MAML Lightning module.
 
         Args:
             model: Base model to meta-train.
-            cfg: Configuration dictionary.
+            cfg: Configuration dictionary. Hyperparameters may also be passed
+                as keyword arguments (``inner_lr``, ``outer_lr``, …).
         """
+        cfg = dict(cfg or {})
+        meta_cfg = dict(cfg.get("meta", {}))
+        if inner_lr is not None:
+            meta_cfg["inner_lr"] = inner_lr
+        if outer_lr is not None:
+            meta_cfg["outer_lr"] = outer_lr
+        if inner_steps is not None:
+            meta_cfg["inner_steps"] = inner_steps
+        if meta_batch_size is not None:
+            meta_cfg["meta_batch_size"] = meta_batch_size
+        for key in ("inner_lr", "outer_lr", "inner_steps", "meta_batch_size"):
+            if key in kwargs:
+                meta_cfg[key] = kwargs.pop(key)
+        cfg["meta"] = meta_cfg
         super().__init__(cfg)
         self.save_hyperparameters(ignore=["model"])
         self.model = model
 
-        meta_cfg = cfg.get("meta", {})
         self.inner_lr = float(meta_cfg.get("inner_lr", 0.01))
         self.outer_lr = float(meta_cfg.get("outer_lr", 0.001))
         self.inner_steps = int(meta_cfg.get("inner_steps", 5))
@@ -92,7 +110,9 @@ class MAMLLightningModule(BaseModule):
 
     def training_step(
         self,
-        batch: dict[str, list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]],
+        batch: dict[
+            str, list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]
+        ],
         batch_idx: int,
     ) -> torch.Tensor:
         """
@@ -124,7 +144,9 @@ class MAMLLightningModule(BaseModule):
 
     def validation_step(
         self,
-        batch: dict[str, list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]],
+        batch: dict[
+            str, list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]
+        ],
         batch_idx: int,
     ) -> torch.Tensor:
         """
@@ -213,7 +235,9 @@ class MAMLDataModule(pl.LightningDataModule):
         self.meta_batch_size = meta_batch_size
         self.num_workers = num_workers
 
-    def create_task(self, regime_data: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    def create_task(
+        self, regime_data: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """
         Create a task (support/query split) from regime data.
 
@@ -257,7 +281,9 @@ class MAMLDataModule(pl.LightningDataModule):
 
     def train_dataloader(
         self,
-    ) -> Iterator[dict[str, list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]]]:
+    ) -> Iterator[
+        dict[str, list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]]
+    ]:
         """Create training dataloader with task batches."""
         # For simplicity, create a static list of task batches
         # In practice, you'd implement a proper Dataset/DataLoader
@@ -267,7 +293,9 @@ class MAMLDataModule(pl.LightningDataModule):
             batch = []
             for _ in range(self.meta_batch_size):
                 # Sample random regime
-                regime_id = int(torch.randint(0, len(self.regime_datasets), (1,)).item())
+                regime_id = int(
+                    torch.randint(0, len(self.regime_datasets), (1,)).item()
+                )
                 regime_data = self.regime_datasets[regime_id]
                 task = self.create_task(regime_data)
                 batch.append(task)
@@ -277,7 +305,9 @@ class MAMLDataModule(pl.LightningDataModule):
 
     def val_dataloader(
         self,
-    ) -> Iterator[dict[str, list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]]]:
+    ) -> Iterator[
+        dict[str, list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]]
+    ]:
         """Create validation dataloader."""
         # Similar to train but with fewer batches
         task_batches = []
@@ -285,7 +315,9 @@ class MAMLDataModule(pl.LightningDataModule):
         for _ in range(20):  # 20 validation batches
             batch = []
             for _ in range(self.meta_batch_size):
-                regime_id = int(torch.randint(0, len(self.regime_datasets), (1,)).item())
+                regime_id = int(
+                    torch.randint(0, len(self.regime_datasets), (1,)).item()
+                )
                 regime_data = self.regime_datasets[regime_id]
                 task = self.create_task(regime_data)
                 batch.append(task)

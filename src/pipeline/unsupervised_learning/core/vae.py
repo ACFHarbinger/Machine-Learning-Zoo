@@ -9,8 +9,8 @@ from typing import Any, Literal, cast
 
 import torch
 
-from ...models.autoencoders.vae import VAE, vae_loss
-from ...utils.registry import register_pipeline
+from ....models.autoencoders.vae import VAE, vae_loss
+from ....utils.registry import register_pipeline
 from ...base import BaseModule
 
 
@@ -57,7 +57,9 @@ class VAELightningModule(BaseModule):
         seq_len: int = 100,
         pred_len: int = 20,
         encoder_type: Literal["transformer", "mamba", "lstm", "gru", "xlstm"] = "mamba",
-        decoder_type: (Literal["transformer", "mamba", "lstm", "gru", "xlstm"] | None) = None,
+        decoder_type: (
+            Literal["transformer", "mamba", "lstm", "gru", "xlstm"] | None
+        ) = None,
         n_layers: int = 3,
         n_heads: int = 8,
         d_ff: int = 512,
@@ -121,7 +123,9 @@ class VAELightningModule(BaseModule):
         """Forward pass through VAE."""
         return cast(dict[str, torch.Tensor], self.model(x))
 
-    def compute_loss(self, batch: dict[str, torch.Tensor], batch_idx: int) -> dict[str, torch.Tensor]:
+    def compute_loss(
+        self, batch: dict[str, torch.Tensor], batch_idx: int
+    ) -> dict[str, torch.Tensor]:
         """
         Compute VAE loss for a batch.
 
@@ -159,11 +163,15 @@ class VAELightningModule(BaseModule):
         # Add latent statistics
         loss_dict["latent_mean"] = mean.mean()
         loss_dict["latent_std"] = torch.exp(0.5 * log_var).mean()
-        loss_dict["kl_weight_current"] = torch.tensor(float(current_kl_weight), device=cast(torch.device, self.device))
+        loss_dict["kl_weight_current"] = torch.tensor(
+            float(current_kl_weight), device=cast(torch.device, self.device)
+        )
 
         return loss_dict
 
-    def training_step(self, batch: dict[str, torch.Tensor], batch_idx: int) -> torch.Tensor:
+    def training_step(
+        self, batch: dict[str, torch.Tensor], batch_idx: int
+    ) -> torch.Tensor:
         """Training step."""
         loss_dict = self.compute_loss(batch, batch_idx)
 
@@ -178,7 +186,9 @@ class VAELightningModule(BaseModule):
 
         return loss_dict["total_loss"]
 
-    def validation_step(self, batch: dict[str, torch.Tensor], batch_idx: int) -> torch.Tensor:
+    def validation_step(
+        self, batch: dict[str, torch.Tensor], batch_idx: int
+    ) -> torch.Tensor:
         """Validation step."""
         loss_dict = self.compute_loss(batch, batch_idx)
 
@@ -206,14 +216,18 @@ class VAELightningModule(BaseModule):
 
     def configure_optimizers(self) -> dict[str, Any]:
         """Configure optimizer and learning rate scheduler."""
-        optimizer = torch.optim.AdamW(self.parameters(), lr=self.learning_rate, weight_decay=self.weight_decay)
+        optimizer = torch.optim.AdamW(
+            self.parameters(), lr=self.learning_rate, weight_decay=self.weight_decay
+        )
 
         T_max = self.trainer.max_epochs if self.trainer is not None else 100
         # Ensure T_max is int
         T_max = int(T_max) if T_max is not None else 100
 
         # Cosine annealing with warmup
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=T_max, eta_min=self.learning_rate * 0.1)
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=T_max, eta_min=self.learning_rate * 0.1
+        )
 
         return {
             "optimizer": optimizer,
@@ -246,3 +260,7 @@ class VAELightningModule(BaseModule):
             "latent_log_var": log_var,
             "input": x,
         }
+
+
+# Stable public alias expected by src.pipeline.unsupervised_learning.core
+VAEModule = VAELightningModule

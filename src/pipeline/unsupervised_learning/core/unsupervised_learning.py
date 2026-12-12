@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
-from ...utils.registry import register_pipeline
+from ....utils.registry import register_pipeline
 from ...base import BaseModule
 
 
@@ -33,7 +33,9 @@ class UnsupervisedModule(BaseModule):
         super().__init__(cfg)
         self.encoder = backbone
         # Simple Decoder mirroring encoder manually or learned
-        self.decoder = torch.nn.Linear(int(cfg.get("hidden_dim", 128)), int(cfg.get("input_dim", 1)))
+        self.decoder = torch.nn.Linear(
+            int(cfg.get("hidden_dim", 128)), int(cfg.get("input_dim", 1))
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """

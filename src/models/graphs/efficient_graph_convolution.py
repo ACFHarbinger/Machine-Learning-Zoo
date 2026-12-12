@@ -1,7 +1,7 @@
 """Optimized Graph Convolution implementation with multiple aggregators."""
 
 from collections.abc import Iterable
-from typing import Any, cast
+from typing import Any, Optional, cast
 
 import torch
 from torch import Tensor
@@ -82,7 +82,9 @@ class EfficientGraphConvolution(MessagePassing):
         self.bases_weight = Parameter(
             torch.Tensor(in_channels, (out_channels // num_heads) * num_bases)
         )
-        self.comb_weight = Linear(in_channels, num_heads * num_bases * len(self.aggregators))
+        self.comb_weight = Linear(
+            in_channels, num_heads * num_bases * len(self.aggregators)
+        )
 
         if bias:
             self.bias = Parameter(torch.Tensor(out_channels))
@@ -179,7 +181,9 @@ class EfficientGraphConvolution(MessagePassing):
 
         # [num_nodes, num_aggregators, (out_channels // num_heads) * num_bases]
         # propagate_type: (x: Tensor, symnorm_weight: OptTensor)
-        aggregated = self.propagate(edge_index, x=bases, symnorm_weight=symnorm_weight, size=None)
+        aggregated = self.propagate(
+            edge_index, x=bases, symnorm_weight=symnorm_weight, size=None
+        )
 
         weightings = weightings.view(
             batch_size,
@@ -213,13 +217,12 @@ class EfficientGraphConvolution(MessagePassing):
         inputs: Tensor,
         index: Tensor,
         ptr: OptTensor = None,
-        dim_size: int | None = None,
-        **kwargs: Any,
+        dim_size: Optional[int] = None,
+        symnorm_weight: OptTensor = None,
     ) -> Tensor:
         """
         Aggregates messages from neighbors using multiple aggregators.
         """
-        symnorm_weight = kwargs.get("symnorm_weight")
         aggregated = []
         inputs = inputs.permute(1, 0, 2)
         for aggregator in self.aggregators:
@@ -242,7 +245,9 @@ class EfficientGraphConvolution(MessagePassing):
                 out = scatter(inputs, index, 0, dim_size, reduce="max")
             elif aggregator in {"var", "std"}:
                 mean = scatter(inputs, index, 0, dim_size, reduce="mean")
-                mean_squares = scatter(inputs * inputs, index, 0, dim_size, reduce="mean")
+                mean_squares = scatter(
+                    inputs * inputs, index, 0, dim_size, reduce="mean"
+                )
                 out = mean_squares - mean * mean
                 if aggregator == "std":
                     out = torch.sqrt(torch.relu(out) + 1e-5)

@@ -5,7 +5,8 @@ import math
 import torch
 from torch import nn
 
-from . import ActivationFunction, Normalization
+from ..modules.activation_function import ActivationFunction
+from ..modules.normalization import Normalization
 
 
 class GatedGraphConvolution(nn.Module):
@@ -135,11 +136,14 @@ class GatedGraphConvolution(nn.Module):
         # Perform feature-wise gating mechanism
         Vh = gates * Vh  # B x V x V x H
 
-        # Enforce graph structure through masking
-        Vh[mask.unsqueeze(-1).expand_as(Vh)] = 0
+        # Keep messages on existing edges (mask=1) and drop non-edges (mask=0).
+        # Multiply rather than in-place index so autograd stays intact.
+        edge_mask = mask.unsqueeze(-1).to(dtype=Vh.dtype)
+        Vh = Vh * edge_mask
 
         if self.aggregation == "mean":
-            return torch.sum(Vh, dim=2) / torch.sum(1 - mask, dim=2).unsqueeze(-1).type_as(Vh)
+            denom = mask.sum(dim=2).clamp(min=1).unsqueeze(-1).to(dtype=Vh.dtype)
+            return torch.sum(Vh, dim=2) / denom
         elif self.aggregation == "max":
             return torch.max(Vh, dim=2)[0]
         else:
