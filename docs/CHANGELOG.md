@@ -11,6 +11,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `docs/GLOSSARY.md` and ARCHITECTURE.md layering / registry / NDJSON / request-flow sections.
+- Compatibility shims for renamed packages: `src.env` → `src.envs`, `src.backtesting` → `src.pipeline.backtesting`, `src.infer`, `src.commands`, `src.utils.definitions`, `src.utils.plot_utils`.
+- Fast CPU smoke tests for backbones, heads, composed `build_model`, graph layers, xLSTM, TSMamba, and neuro-symbolic models (`tests/unit/models/test_cpu_smoke.py`, `test_graph_layers.py`, `test_factory_smoke.py`).
+- Hydra config groups for the 2026 model families under `configs/model/` (`deep_sets`, `set_transformer`, `perceiver`, `conditional_flow_matching`, `ncsn`, `vqvae`, `gp_regressor`).
+- `tests/README.md` describing layout, markers, and how to add a test.
+- Compatibility shims so `src.pipeline.core.*` and `src.pipeline.hpo.de*` keep resolving after the pipeline/HPO refactor.
+- Optional extra `llm` for `llama-cpp-python` (import-guarded GGUF loading).
+
+### Fixed
+
+- `MambaBackbone` now reads `MambaBackboneConfig.d_state` / `d_conv` / `expand` (construction previously raised `AttributeError`).
+- `build_model` resolves sibling `*Config` dataclasses from the component module instead of scanning `dir(cls)`.
+- `GraphConvolution` broadcasts a 2-D adjacency to the batch; `GatedGraphConvolution` no longer zeros *existing* edges.
+- `GatedGraphConvolution` imports `ActivationFunction` / `Normalization` from `src.models.modules`.
+- `wandb==0.15` compatibility: pin `sentry-sdk>=1.40,<2` (Hub API).
+- Relative imports in moved Lightning / SAC / PPO modules (`....utils`, `....configs`, `....envs`).
+- `GraphConvolution` max aggregation no longer uses inplace scatter (breaks backward).
+- `EfficientGraphConvolution.aggregate` uses `Optional[int]` so PyG's inspector works on Python 3.11.
+- `VotingRegressor` ignores classifier-only `voting=`.
+- `FeaturePipeline` fits `VarianceThreshold` on scaled features (same space as `transform`).
+- `IsomapAlgorithm` replaces non-finite geodesic distances before the MDS eigen-step.
+- `MAMLLightningModule` accepts `inner_lr` / `outer_lr` kwargs as well as a `cfg` dict.
+- `DEHB` in `src.pipeline.hpo.dehb` is the wrapper (default `n_workers=1`), not the raw upstream class.
 - Set models: Deep Sets, Set Transformer, Perceiver, Slot Attention and Conditional Neural Process (`src/models/sets`).
 - Generative models: conditional Flow Matching, NCSN and VQ-VAE.
 - Statistical models (`src/models/statistical`): Gaussian-process regression and classification, and conformal prediction.

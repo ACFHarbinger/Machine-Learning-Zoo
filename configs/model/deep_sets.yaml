@@ -1,0 +1,8 @@
+# Deep Sets — permutation-invariant set model (src.models.sets.deep_sets)
+name: deep_sets
+input_dim: 8          # feature size of each set element
+output_dim: 1         # rho output size
+hidden_dim: 32        # width of phi/rho
+phi_layers: 2
+rho_layers: 2
+pool: sum             # sum | mean | max

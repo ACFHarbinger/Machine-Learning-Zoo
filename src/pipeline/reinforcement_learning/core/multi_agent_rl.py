@@ -124,10 +124,9 @@ class MultiAgentRolloutBuffer:
 
         # Rewards tensor: (T, num_agents)
         agent_ids = [f"agent_{i}" for i in range(self.num_agents)]
-        rewards = torch.tensor([
-            [step_rewards[aid] for aid in agent_ids]
-            for step_rewards in self.rewards
-        ])
+        rewards = torch.tensor(
+            [[step_rewards[aid] for aid in agent_ids] for step_rewards in self.rewards]
+        )
 
         # Dones tensor
         dones = torch.tensor(self.dones, dtype=torch.float32)
@@ -179,13 +178,15 @@ class MultiAgentRolloutBuffer:
             end = min(start + batch_size, T)
             idx = indices[start:end]
 
-            minibatches.append({
-                "indices": torch.tensor(idx, dtype=torch.long),
-                "old_log_probs": old_log_probs[idx],
-                "returns": returns[idx],
-                "advantages": advantages[idx],
-                "old_values": old_values[idx],
-            })
+            minibatches.append(
+                {
+                    "indices": torch.tensor(idx, dtype=torch.long),
+                    "old_log_probs": old_log_probs[idx],
+                    "returns": returns[idx],
+                    "advantages": advantages[idx],
+                    "old_values": old_values[idx],
+                }
+            )
 
         return minibatches
 
@@ -209,9 +210,7 @@ class MAPPOTrainer:
         self.config = config
         self.device = device or torch.device("cpu")
 
-        self.optimizer = torch.optim.Adam(
-            policy.parameters(), lr=config.learning_rate
-        )
+        self.optimizer = torch.optim.Adam(policy.parameters(), lr=config.learning_rate)
 
         self.buffer = MultiAgentRolloutBuffer(
             num_agents=config.num_agents,
@@ -292,7 +291,9 @@ class MAPPOTrainer:
         last_features = self._obs_to_features(last_obs)
         with torch.no_grad():
             _, _, last_values = self.policy.get_actions(last_features)
-            last_values = last_values.squeeze(-1) if last_values.dim() > 1 else last_values
+            last_values = (
+                last_values.squeeze(-1) if last_values.dim() > 1 else last_values
+            )
 
         returns, advantages = self.buffer.compute_returns_and_advantages(
             last_values=last_values,
@@ -416,9 +417,10 @@ class MAPPOTrainer:
         # PPO clipped policy loss
         ratio = torch.exp(new_log_probs - old_log_probs)
         surr1 = ratio * advantages
-        surr2 = torch.clamp(
-            ratio, 1.0 - self.config.clip_eps, 1.0 + self.config.clip_eps
-        ) * advantages
+        surr2 = (
+            torch.clamp(ratio, 1.0 - self.config.clip_eps, 1.0 + self.config.clip_eps)
+            * advantages
+        )
         policy_loss = -torch.min(surr1, surr2).mean()
 
         # Value loss with clipping
@@ -472,3 +474,7 @@ class MAPPOTrainer:
             else:
                 action_dict[agent_id] = int(a.item())
         return action_dict
+
+
+# Stable public alias expected by src.pipeline.reinforcement_learning.core
+MultiAgentRLModule = MAPPOTrainer

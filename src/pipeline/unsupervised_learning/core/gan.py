@@ -7,7 +7,7 @@ from typing import Any, cast
 import torch
 from torch import nn
 
-from ...utils.registry import register_pipeline
+from ....utils.registry import register_pipeline
 from ...base import BaseModule
 
 
@@ -21,7 +21,9 @@ class GANLightningModule(BaseModule):
     - Discriminator: Takes full sequence (X + Y) -> Predicts Real/Fake.
     """
 
-    def __init__(self, generator: nn.Module, discriminator: nn.Module, cfg: dict[str, Any]) -> None:
+    def __init__(
+        self, generator: nn.Module, discriminator: nn.Module, cfg: dict[str, Any]
+    ) -> None:
         """
         Initialize the GAN module.
 
@@ -62,8 +64,12 @@ class GANLightningModule(BaseModule):
         """
         Configure optimizers for Generator and Discriminator.
         """
-        opt_g = torch.optim.Adam(self.generator.parameters(), lr=self.lr_g, betas=(self.b1, self.b2))
-        opt_d = torch.optim.Adam(self.discriminator.parameters(), lr=self.lr_d, betas=(self.b1, self.b2))
+        opt_g = torch.optim.Adam(
+            self.generator.parameters(), lr=self.lr_g, betas=(self.b1, self.b2)
+        )
+        opt_d = torch.optim.Adam(
+            self.discriminator.parameters(), lr=self.lr_d, betas=(self.b1, self.b2)
+        )
         return [opt_g, opt_d], []
 
     def training_step(self, batch: Any, batch_idx: int) -> None:
@@ -183,3 +189,7 @@ class GANLightningModule(BaseModule):
         val_l1 = self.l1_loss(y_hat, y)
         self.log("val/l1_loss", val_l1, prog_bar=True)
         return cast(torch.Tensor, val_l1)
+
+
+# Stable public alias expected by src.pipeline.unsupervised_learning.core
+GANModule = GANLightningModule

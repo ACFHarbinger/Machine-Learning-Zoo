@@ -2,14 +2,52 @@
 Differential Evolution Hyperband (DEHB) wrapper.
 """
 
+from __future__ import annotations
+
 import time
-from typing import Callable, Dict, Tuple, Union
+from typing import Any, Callable, Union
 
 import ConfigSpace
-from dehb import DEHB
+import ConfigSpace.hyperparameters as CSHP
+from dehb import DEHB as _UpstreamDEHB
+
+__all__ = ["DEHB", "DifferentialEvolutionHyperband", "get_config_space"]
 
 
-class DifferentialEvolutionHyperband(DEHB):
+def get_config_space(opts: dict[str, Any]) -> ConfigSpace.ConfigurationSpace:
+    """Build a ConfigSpace from HPO options.
+
+    Args:
+        opts: Either ``{"problem": "wcvrp", "hop_range": [lo, hi]}`` or
+            ``{"config_space_params": {name: (low, high) | [choices...]}}``.
+
+    Returns:
+        A ConfigSpace with the requested hyperparameters.
+    """
+    cs = ConfigSpace.ConfigurationSpace()
+    if opts.get("problem") == "wcvrp":
+        range_vals = opts.get("hop_range", [0.0, 1.0])
+        for name in ("w_lost", "w_prize", "w_length", "w_overflows"):
+            cs.add(
+                CSHP.UniformFloatHyperparameter(
+                    name, lower=range_vals[0], upper=range_vals[1]
+                )
+            )
+    elif "config_space_params" in opts:
+        params = opts["config_space_params"]
+        for name, space in params.items():
+            if isinstance(space, tuple) and len(space) == 2:
+                cs.add(
+                    CSHP.UniformFloatHyperparameter(
+                        name, lower=space[0], upper=space[1]
+                    )
+                )
+            elif isinstance(space, list):
+                cs.add(CSHP.CategoricalHyperparameter(name, choices=space))
+    return cs
+
+
+class DifferentialEvolutionHyperband(_UpstreamDEHB):
     """
     Wrapper for DEHB to be compatible with the existing interface expected by
     the WSmart-Route HPO pipeline and tests.
@@ -17,7 +55,9 @@ class DifferentialEvolutionHyperband(DEHB):
 
     def __init__(
         self,
-        cs: Dict[str, Union[Tuple[float, float], list]],
+        cs: (
+            dict[str, Union[tuple[float, float], list]] | ConfigSpace.ConfigurationSpace
+        ),
         f: Callable,
         min_fidelity: int = 1,
         max_fidelity: int = 10,
@@ -30,7 +70,7 @@ class DifferentialEvolutionHyperband(DEHB):
         Initialize DifferentialEvolutionHyperband wrapper.
 
         Args:
-            cs: Configuration space definition (dict of ranges).
+            cs: Configuration space definition (dict of ranges or a ConfigSpace).
             f: Objective function to minimize.
             min_fidelity: Minimum fidelity (e.g. epochs).
             max_fidelity: Maximum fidelity.
@@ -41,14 +81,21 @@ class DifferentialEvolutionHyperband(DEHB):
         """
         self.parameter_names = list(cs.keys()) if isinstance(cs, dict) else []
 
-        # Convert simple dict config space to ConfigSpace object if needed
-        config_space: Union[ConfigSpace.ConfigurationSpace, Dict] = cs
+        config_space: ConfigSpace.ConfigurationSpace | dict = cs
         if isinstance(cs, dict):
             config_space = ConfigSpace.ConfigurationSpace()
-            for name, (low, high) in cs.items():
-                # specific handling for validation that expects floats
-                hp = ConfigSpace.UniformFloatHyperparameter(name, lower=low, upper=high)
-                config_space.add_hyperparameter(hp)
+            for name, bounds in cs.items():
+                if isinstance(bounds, tuple) and len(bounds) == 2:
+                    hp = CSHP.UniformFloatHyperparameter(
+                        name, lower=bounds[0], upper=bounds[1]
+                    )
+                elif isinstance(bounds, list):
+                    hp = CSHP.CategoricalHyperparameter(name, choices=bounds)
+                else:
+                    raise TypeError(
+                        f"Unsupported search space for '{name}': {bounds!r}"
+                    )
+                config_space.add(hp)
 
         super().__init__(
             cs=config_space,
@@ -73,18 +120,17 @@ class DifferentialEvolutionHyperband(DEHB):
         """
         start_time = time.time()
 
-        # DEHB.run returns (traj, runtime, history) arrays
-        # We pass fevals to DEHB.run
         super().run(fevals=fevals, **kwargs)
 
         total_runtime = time.time() - start_time
 
-        # Get best configuration found
-        # incumbents returns (config, score)
         best_config, best_score = self.get_incumbents()
 
-        # Convert ConfigSpace configuration to dict for compatibility
         if hasattr(best_config, "get_dictionary"):
             best_config = best_config.get_dictionary()
 
         return best_config, total_runtime, self.history
+
+
+# Public name expected by tests and downstream HPO callers.
+DEHB = DifferentialEvolutionHyperband

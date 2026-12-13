@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
+
 from src.data.polymarket_dataset import PolymarketDataset
 
 
@@ -21,7 +22,7 @@ def dataset_setup(tmp_path):
     # Create CSVs
     df1 = pd.DataFrame(
         {
-            "Timestamp (UTC)": pd.date_range("2023-01-01", periods=10, freq="H"),
+            "Timestamp (UTC)": pd.date_range("2023-01-01", periods=10, freq="h"),
             "Price": np.linspace(0.1, 0.5, 10),
         }
     )
@@ -29,7 +30,7 @@ def dataset_setup(tmp_path):
 
     df2 = pd.DataFrame(
         {
-            "Timestamp (UTC)": pd.date_range("2023-01-01", periods=10, freq="H"),
+            "Timestamp (UTC)": pd.date_range("2023-01-01", periods=10, freq="h"),
             "Price": np.linspace(0.5, 0.9, 10),
         }
     )

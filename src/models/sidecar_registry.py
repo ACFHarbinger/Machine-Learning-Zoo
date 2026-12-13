@@ -15,6 +15,18 @@ from .hub import ModelHub
 logger = logging.getLogger(__name__)
 
 
+def _import_llama_cpp() -> Any:
+    """Import llama-cpp-python, with an actionable error if it is missing."""
+    try:
+        from llama_cpp import Llama  # type: ignore
+    except ImportError as exc:
+        raise ImportError(
+            "llama-cpp-python is required for GGUF models. "
+            "Install it with: uv sync --extra llm"
+        ) from exc
+    return Llama
+
+
 class ModelRegistry:
     """Registry for managing loaded models."""
 
@@ -39,7 +51,9 @@ class ModelRegistry:
         """List available local models."""
         return self.hub.list_local()
 
-    async def load_model(self, model_id: str, backend: Optional[str] = None) -> LoadedModel:
+    async def load_model(
+        self, model_id: str, backend: Optional[str] = None
+    ) -> LoadedModel:
         """
         Load a model by ID.
         Args:
@@ -57,7 +71,9 @@ class ModelRegistry:
         config = MODEL_CONFIGS.get(model_id)
 
         # Fallback for direct GGUF files by name
-        if not config and (model_id.endswith(".gguf") or (Path(self.models_dir) / model_id).exists()):
+        if not config and (
+            model_id.endswith(".gguf") or (Path(self.models_dir) / model_id).exists()
+        ):
             # Default config for direct files
             config = {"loader": "gguf", "path": model_id}
 
@@ -89,7 +105,7 @@ class ModelRegistry:
         config: Dict[str, Any],
     ) -> None:
         """Load GGUF model using llama-cpp-python."""
-        from llama_cpp import Llama  # type: ignore
+        Llama = _import_llama_cpp()
 
         path = config["path"]
         model_path = self.models_dir / path
@@ -118,7 +134,9 @@ class ModelRegistry:
                 # Fallback to CPU if GPU failed
                 if "Failed to create llama_context" in str(e) and n_gpu_layers != 0:
                     logger.warning("GPU init failed, falling back to CPU")
-                    return Llama(model_path=str_path, n_gpu_layers=0, n_ctx=n_ctx, verbose=True)
+                    return Llama(
+                        model_path=str_path, n_gpu_layers=0, n_ctx=n_ctx, verbose=True
+                    )
                 raise e
 
         loop = asyncio.get_event_loop()
@@ -303,7 +321,7 @@ class ModelRegistry:
 
         if loaded.backend == "llama.cpp":
             # llama.cpp doesn't support .to() — must reload with different n_gpu_layers
-            from llama_cpp import Llama  # type: ignore
+            Llama = _import_llama_cpp()
 
             old_model = loaded.model
             model_path = old_model.model_path

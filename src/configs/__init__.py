@@ -8,7 +8,17 @@ from .algorithm import AlgorithmConfig, PPOConfig, SACConfig
 from .base import BaseConfig
 from .data import DataConfig, PolymarketConfig
 from .env import EnvConfig, TradingEnvConfig
-from .model import LSTMConfig, ModelConfig
+from .model import (
+    DeepSetsConfig,
+    FlowMatchingConfig,
+    GaussianProcessConfig,
+    LSTMConfig,
+    ModelConfig,
+    NCSNConfig,
+    PerceiverConfig,
+    SetTransformerConfig,
+    VQVAEConfig,
+)
 from .run import RunInfo
 
 
@@ -49,6 +59,13 @@ def register_configs() -> None:
     # Model configs
     cs.store(group="model", name="base", node=ModelConfig)
     cs.store(group="model", name="lstm", node=LSTMConfig)
+    cs.store(group="model", name="deep_sets", node=DeepSetsConfig)
+    cs.store(group="model", name="set_transformer", node=SetTransformerConfig)
+    cs.store(group="model", name="perceiver", node=PerceiverConfig)
+    cs.store(group="model", name="conditional_flow_matching", node=FlowMatchingConfig)
+    cs.store(group="model", name="ncsn", node=NCSNConfig)
+    cs.store(group="model", name="vqvae", node=VQVAEConfig)
+    cs.store(group="model", name="gp_regressor", node=GaussianProcessConfig)
 
     # Data configs
     cs.store(group="data", name="base", node=DataConfig)
@@ -63,14 +80,21 @@ __all__ = [
     "BaseConfig",
     "Config",
     "DataConfig",
+    "DeepSetsConfig",
     "EnvConfig",
+    "FlowMatchingConfig",
+    "GaussianProcessConfig",
     "LSTMConfig",
     "ModelConfig",
+    "NCSNConfig",
     "PPOConfig",
+    "PerceiverConfig",
     "PolymarketConfig",
     "SACConfig",
+    "SetTransformerConfig",
     "TradingEnvConfig",
     "TrainConfig",
+    "VQVAEConfig",
     "RunInfo",
     "register_configs",
 ]

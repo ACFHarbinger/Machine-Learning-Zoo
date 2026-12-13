@@ -173,12 +173,20 @@ class TradingEnv(gym.Env[NDArray[np.float64], int]):
 
         # Calculate return
         portfolio_value = self._portfolio_value()
-        ret = (portfolio_value - self.prev_portfolio_value) / self.prev_portfolio_value
+        if self.prev_portfolio_value:
+            ret = (
+                portfolio_value - self.prev_portfolio_value
+            ) / self.prev_portfolio_value
+        else:
+            ret = 0.0
         self.returns_history.append(float(ret))
         self.prev_portfolio_value = portfolio_value
 
         # Risk-adjusted reward
-        reward = float(ret * 100.0 - trade_cost / self.initial_capital * 100.0)
+        cost_term = (
+            (trade_cost / self.initial_capital * 100.0) if self.initial_capital else 0.0
+        )
+        reward = float(ret * 100.0 - cost_term)
 
         # Termination
         terminated = portfolio_value <= 0.0 or self.current_step >= len(self.prices) - 1
@@ -207,8 +215,9 @@ class TradingEnv(gym.Env[NDArray[np.float64], int]):
                 obs[i, 1] = ret  # Returns
                 obs[i, 2] = 0.0  # Volume placeholder
                 obs[i, 3] = 0.0  # Imbalance placeholder
-                obs[i, 4] = self.position / self.initial_capital  # Normalized position
-                obs[i, 5] = self.cash / self.initial_capital  # Normalized cash
+                capital = self.initial_capital if self.initial_capital else 1.0
+                obs[i, 4] = self.position / capital  # Normalized position
+                obs[i, 5] = self.cash / capital  # Normalized cash
 
         return obs
 

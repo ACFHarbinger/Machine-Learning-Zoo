@@ -47,26 +47,26 @@ The first things a newcomer reads. Fixing these gives the highest per-reader imp
 
 ### 1.1 Rewrite README.md
 
-- [ ] Add a one-paragraph "What and why" explaining the project's purpose and target audience.
-- [ ] Add an ASCII architecture diagram showing Backbone + Head composition, the sidecar IPC path, and the training pipeline.
-- [ ] Expand the Features section to mention RL (single + multi-agent), neuro-symbolic, federated learning, fairness auditing, explainability, domain adaptation, and continual learning.
-- [ ] Fix the programmatic example to use the actual API (`build_model` with `backbone_config` / `head_config` dicts, not `backbone_kwargs`).
-- [ ] Add a "Quick Start" section with a 10-line end-to-end example (build model, forward pass, evaluate).
-- [ ] Add a "Project Status" badge or note (Alpha, v0.1.0) so readers know what to expect.
+- [x] Add a one-paragraph "What and why" explaining the project's purpose and target audience.
+- [x] Add an ASCII architecture diagram showing Backbone + Head composition, the sidecar IPC path, and the training pipeline.
+- [x] Expand the Features section to mention RL (single + multi-agent), neuro-symbolic, federated learning, fairness auditing, explainability, domain adaptation, and continual learning.
+- [x] Fix the programmatic example to use the actual API (`build_model` with `backbone_config` / `head_config` dicts, not `backbone_kwargs`).
+- [x] Add a "Quick Start" section with a 10-line end-to-end example (build model, forward pass, evaluate).
+- [x] Add a "Project Status" badge or note (Alpha, v0.1.0) so readers know what to expect.
 
 ### 1.2 Expand ARCHITECTURE.md
 
-- [ ] Add a module dependency diagram showing the layering: `utils` -> `models` -> `training` / `inference` -> `pipeline` -> `ipc/sidecar`.
-- [ ] Document why NDJSON was chosen over gRPC, REST, or Unix sockets for the IPC transport.
-- [ ] Explain the Backbone + Head + ComposedModel pattern and why it exists (combinatorial flexibility, transfer learning).
-- [ ] Explain the registry system (`BACKBONE_REGISTRY`, `HEAD_REGISTRY`, `MODEL_REGISTRY`) and how `@register_backbone` / `@register_head` decorators work.
-- [ ] Add a "How a request flows" section tracing a complete `inference.complete` call from NDJSON stdin to model output.
-- [ ] Add a "How training works" section tracing a `training.start` call through Lightning to model checkpoint.
+- [x] Add a module dependency diagram showing the layering: `utils` -> `models` -> `training` / `inference` -> `pipeline` -> `ipc/sidecar`.
+- [x] Document why NDJSON was chosen over gRPC, REST, or Unix sockets for the IPC transport.
+- [x] Explain the Backbone + Head + ComposedModel pattern and why it exists (combinatorial flexibility, transfer learning).
+- [x] Explain the registry system (`BACKBONE_REGISTRY`, `HEAD_REGISTRY`, `MODEL_REGISTRY`) and how `@register_backbone` / `@register_head` decorators work.
+- [x] Add a "How a request flows" section tracing a complete `inference.complete` call from NDJSON stdin to model output.
+- [x] Add a "How training works" section tracing a `training.start` call through Lightning to model checkpoint.
 
 ### 1.3 Create GLOSSARY.md
 
-- [ ] Define domain-specific terms used across the codebase: Backbone, Head, ComposedModel, Sidecar, NDJSON, FedAvg, EWC, MAPPO, CTDE, MMD, GRL, DANN, MAML, GAE, Integrated Gradients, Demographic Parity, Disparate Impact, Equalized Odds.
-- [ ] For each term, include the source module path (e.g. "EWC -- `src/training/continual.py`").
+- [x] Define domain-specific terms used across the codebase: Backbone, Head, ComposedModel, Sidecar, NDJSON, FedAvg, EWC, MAPPO, CTDE, MMD, GRL, DANN, MAML, GAE, Integrated Gradients, Demographic Parity, Disparate Impact, Equalized Odds.
+- [x] For each term, include the source module path (e.g. "EWC -- `src/pipeline/continual_learning/engine.py`").
 
 ---
 
@@ -165,7 +165,7 @@ Concrete guides so contributors don't have to reverse-engineer patterns from exi
 
 ### 6.1 Test Documentation
 
-- [ ] Add a `tests/README.md` explaining: directory structure, naming conventions, how to run subsets (`pytest -m slow`, `pytest tests/unit/`), and fixture organization.
+- [x] Add a `tests/README.md` explaining: directory structure, naming conventions, how to run subsets (`pytest -m slow`, `pytest tests/unit/`), and fixture organization.
 - [ ] Add module-level docstrings to every file under `tests/fixtures/` explaining what each fixture provides and when to use it.
 - [ ] Add a "How to write a test for a new module" section to CONTRIBUTING.md.
 

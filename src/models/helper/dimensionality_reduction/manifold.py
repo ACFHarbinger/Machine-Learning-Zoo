@@ -21,7 +21,12 @@ from scipy.sparse.csgraph import connected_components, shortest_path
 from scipy.spatial import cKDTree
 
 from ....exceptions import ConfigurationError, DataError
-from .._validation import as_float_matrix, check_n_features, check_positive, require_fitted
+from .._validation import (
+    as_float_matrix,
+    check_n_features,
+    check_positive,
+    require_fitted,
+)
 
 NeighborhoodMode = Literal["knn", "epsilon"]
 
@@ -70,7 +75,9 @@ class IsomapAlgorithm:
         if n_neighbors < 1:
             raise ConfigurationError(f"n_neighbors must be >= 1; got {n_neighbors}.")
         if neighborhood not in ("knn", "epsilon"):
-            raise ConfigurationError(f"Unknown neighborhood {neighborhood!r}; use 'knn' or 'epsilon'.")
+            raise ConfigurationError(
+                f"Unknown neighborhood {neighborhood!r}; use 'knn' or 'epsilon'."
+            )
         check_positive(radius, "radius")
         self.n_components = n_components
         self.n_neighbors = n_neighbors
@@ -89,14 +96,18 @@ class IsomapAlgorithm:
         """Build the symmetric neighbourhood graph with Euclidean edge lengths."""
         n = X.shape[0]
         if self.neighborhood == "epsilon":
-            G = tree.sparse_distance_matrix(tree, self.radius, output_type="coo_matrix").tocsr()
+            G = tree.sparse_distance_matrix(
+                tree, self.radius, output_type="coo_matrix"
+            ).tocsr()
             G.setdiag(0.0)
             G.eliminate_zeros()
             return G
         k = min(self.n_neighbors, n - 1)
         dist, idx = tree.query(X, k=k + 1)
         rows = np.repeat(np.arange(n), k)
-        G = scipy.sparse.csr_matrix((dist[:, 1:].reshape(-1), (rows, idx[:, 1:].reshape(-1))), shape=(n, n))
+        G = scipy.sparse.csr_matrix(
+            (dist[:, 1:].reshape(-1), (rows, idx[:, 1:].reshape(-1))), shape=(n, n)
+        )
         return G.maximum(G.T).tocsr()
 
     def fit(self, X: NDArray[Any]) -> IsomapAlgorithm:
@@ -122,15 +133,25 @@ class IsomapAlgorithm:
                 "Increase n_neighbors (or radius)."
             )
         D = shortest_path(graph, method="D", directed=False)
+        if not np.isfinite(D).all():
+            finite = D[np.isfinite(D)]
+            fill = float(finite.max() * 2.0) if finite.size else 1.0
+            D = np.where(np.isfinite(D), D, fill)
         S = D**2
         row_mean = S.mean(axis=1)
         B = -0.5 * (S - row_mean[:, None] - row_mean[None, :] + row_mean.mean())
-        eigvals, eigvecs = scipy.linalg.eigh(B, subset_by_index=[n - self.n_components, n - 1])
+        eigvals, eigvecs = scipy.linalg.eigh(
+            B, subset_by_index=[n - self.n_components, n - 1]
+        )
         eigvals, eigvecs = eigvals[::-1], eigvecs[:, ::-1]
         if np.any(eigvals <= 0):
-            raise DataError("tau(D_G) has fewer positive eigenvalues than n_components; lower n_components.")
+            raise DataError(
+                "tau(D_G) has fewer positive eigenvalues than n_components; lower n_components."
+            )
         # Fix the sign of every axis so results are reproducible across LAPACK builds.
-        signs = np.sign(eigvecs[np.argmax(np.abs(eigvecs), axis=0), np.arange(eigvecs.shape[1])])
+        signs = np.sign(
+            eigvecs[np.argmax(np.abs(eigvecs), axis=0), np.arange(eigvecs.shape[1])]
+        )
         eigvecs = eigvecs * signs[None, :]
         self.embedding_ = eigvecs * np.sqrt(eigvals)[None, :]
         self.eigenvalues_ = eigvals
@@ -255,7 +276,9 @@ class LLEAlgorithm:
         reconstruction_weights_: Dense weight matrix ``W`` of shape ``(n_samples, n_samples)``.
     """
 
-    def __init__(self, n_components: int = 2, n_neighbors: int = 10, reg: float = 1e-3) -> None:
+    def __init__(
+        self, n_components: int = 2, n_neighbors: int = 10, reg: float = 1e-3
+    ) -> None:
         """Initialise LLE.
 
         Args:
@@ -297,9 +320,13 @@ class LLEAlgorithm:
         n = X_arr.shape[0]
         k = self.n_neighbors
         if k >= n:
-            raise DataError(f"n_neighbors={k} must be smaller than the number of samples {n}.")
+            raise DataError(
+                f"n_neighbors={k} must be smaller than the number of samples {n}."
+            )
         if self.n_components + 1 > n:
-            raise DataError(f"n_components={self.n_components} needs at least {self.n_components + 1} samples.")
+            raise DataError(
+                f"n_components={self.n_components} needs at least {self.n_components + 1} samples."
+            )
         tree = cKDTree(X_arr)
         _, idx = tree.query(X_arr, k=k + 1)
         idx = idx[:, 1:]
@@ -310,7 +337,9 @@ class LLEAlgorithm:
         M = IW.T @ IW
         eigvals, eigvecs = scipy.linalg.eigh(M, subset_by_index=[0, self.n_components])
         eigvals, eigvecs = eigvals[1:], eigvecs[:, 1:]
-        signs = np.sign(eigvecs[np.argmax(np.abs(eigvecs), axis=0), np.arange(eigvecs.shape[1])])
+        signs = np.sign(
+            eigvecs[np.argmax(np.abs(eigvecs), axis=0), np.arange(eigvecs.shape[1])]
+        )
         self.embedding_ = eigvecs * signs[None, :] * np.sqrt(n)
         self.eigenvalues_ = eigvals
         self.reconstruction_weights_ = W

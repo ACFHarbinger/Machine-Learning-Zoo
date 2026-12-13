@@ -29,6 +29,8 @@ class VotingModel(ClassicalModel):
                 ]
 
         if task == "regression":
+            # sklearn's VotingRegressor has no ``voting`` flag (that's Classifier-only).
+            kwargs.pop("voting", None)
             self.model = VotingRegressor(**kwargs)
         else:
             self.model = VotingClassifier(**kwargs)

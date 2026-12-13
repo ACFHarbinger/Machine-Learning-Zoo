@@ -11,8 +11,8 @@ from typing import Any
 import torch
 from torch import nn
 
-from .base import Backbone, register_backbone
 from ...configs.backbones import MambaBackboneConfig
+from .base import Backbone, register_backbone
 
 __all__ = ["MambaBackbone", "MambaBackboneConfig"]
 
@@ -20,7 +20,9 @@ __all__ = ["MambaBackbone", "MambaBackboneConfig"]
 class MambaBlock(nn.Module):
     """Simplified Mamba block (S6-style selective SSM)."""
 
-    def __init__(self, dim: int, state_dim: int, conv_size: int, expand_factor: int) -> None:
+    def __init__(
+        self, dim: int, state_dim: int, conv_size: int, expand_factor: int
+    ) -> None:
         super().__init__()
         inner_dim = dim * expand_factor
 
@@ -28,7 +30,9 @@ class MambaBlock(nn.Module):
         self.in_proj = nn.Linear(dim, inner_dim * 2, bias=False)
 
         # Conv1d for local context
-        self.conv = nn.Conv1d(inner_dim, inner_dim, conv_size, padding=conv_size - 1, groups=inner_dim)
+        self.conv = nn.Conv1d(
+            inner_dim, inner_dim, conv_size, padding=conv_size - 1, groups=inner_dim
+        )
 
         # SSM parameters
         self.x_proj = nn.Linear(inner_dim, state_dim * 2, bias=False)
@@ -86,15 +90,17 @@ class MambaBackbone(Backbone):
             [
                 MambaBlock(
                     config.hidden_dim,
-                    config.state_dim,
-                    config.conv_size,
-                    config.expand_factor,
+                    config.d_state,
+                    config.d_conv,
+                    config.expand,
                 )
                 for _ in range(config.num_layers)
             ]
         )
 
-        self.norms = nn.ModuleList([nn.LayerNorm(config.hidden_dim) for _ in range(config.num_layers)])
+        self.norms = nn.ModuleList(
+            [nn.LayerNorm(config.hidden_dim) for _ in range(config.num_layers)]
+        )
 
         self.final_norm = nn.LayerNorm(config.hidden_dim)
         self.dropout = nn.Dropout(config.dropout)

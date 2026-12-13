@@ -5,7 +5,10 @@ Core backtesting engine wrapping PolymarketArena.
 import json
 from typing import Any
 
-from nglab import PolymarketArena
+try:
+    from nglab import PolymarketArena
+except ImportError:  # optional native arena; tests patch this name
+    PolymarketArena = None  # type: ignore[misc, assignment]
 
 from .strategy import Strategy
 

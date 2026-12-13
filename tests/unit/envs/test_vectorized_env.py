@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+
 from src.env.vectorized_env import (
     SubprocVecEnv,
     VectorizedTradingEnv,
@@ -18,9 +19,12 @@ class MockInfo:
 
 @pytest.fixture
 def mock_nglab():
-    with patch("src.env.vectorized_env.HAS_NGLAB", True):
-        with patch("nglab.TradingEnv") as mock_env:
-            yield mock_env
+    mock_mod = MagicMock()
+    with (
+        patch("src.env.vectorized_env.HAS_NGLAB", True),
+        patch("src.env.vectorized_env.nglab", mock_mod),
+    ):
+        yield mock_mod.TradingEnv
 
 
 def test_vectorized_trading_env_init(mock_nglab):
@@ -163,9 +167,7 @@ def test_get_batch_env():
 
 
 def test_vectorized_context_manager(mock_nglab):
-    with patch(
-        "src.env.vectorized_env.VectorizedTradingEnv.close"
-    ) as mock_close:
+    with patch("src.env.vectorized_env.VectorizedTradingEnv.close") as mock_close:
         with VectorizedTradingEnv(num_envs=1):
             pass
         mock_close.assert_called_once()

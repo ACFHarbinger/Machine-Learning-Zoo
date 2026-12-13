@@ -1,11 +1,22 @@
 """Standard Graph Convolutional Network (GCN) layer."""
 
+from __future__ import annotations
+
 import math
 from typing import cast
 
 import torch
 from torch import nn
 from torch_geometric.utils import scatter
+
+
+def _batch_adjacency(mask: torch.Tensor, batch_size: int) -> torch.Tensor:
+    """Broadcast a shared ``(V, V)`` or ``(1, V, V)`` adjacency to ``(B, V, V)``."""
+    if mask.dim() == 2:
+        return mask.unsqueeze(0).expand(batch_size, -1, -1)
+    if mask.size(0) == 1:
+        return mask.expand(batch_size, -1, -1)
+    return mask
 
 
 class GraphConvolution(nn.Module):
@@ -60,31 +71,16 @@ class GraphConvolution(nn.Module):
         batch_size, num_nodes = h.size(0), h.size(1)
         support = self.linear(h)
         if self.aggregation == "max":
-            source_idx, target_idx = mask.squeeze(0).nonzero(as_tuple=True)
-            num_edges = source_idx.size(0)
-            batch_indices = torch.arange(batch_size, device=h.device)
-
-            expanded_source = source_idx.repeat(batch_size)
-            expanded_target = target_idx.repeat(batch_size)
-            batch_id = batch_indices.repeat_interleave(num_edges)
-
-            # Get messages from source nodes for all batches
-            messages = support[batch_id, expanded_source]
-            batch_offset = batch_id * num_nodes
-            unique_targets = batch_offset + expanded_target
-
-            # Use scatter to aggregate messages to targets
-            flat_output = cast(
-                torch.Tensor,
-                scatter(
-                    messages,
-                    unique_targets,
-                    dim=0,
-                    dim_size=batch_size * num_nodes,
-                    reduce="max",
-                ),
+            # Dense max avoids inplace scatter_reduce, which breaks autograd
+            # when a target node receives more than one message.
+            mask_b = _batch_adjacency(
+                mask.squeeze(0) if mask.dim() == 3 and mask.size(0) == 1 else mask,
+                batch_size,
             )
-            out = flat_output.view(batch_size, num_nodes, self.out_channels)
+            neigh = support.unsqueeze(1).expand(batch_size, num_nodes, num_nodes, -1)
+            masked = neigh.masked_fill(mask_b.unsqueeze(-1) == 0, float("-inf"))
+            out = masked.max(dim=2).values
+            out = torch.where(torch.isfinite(out), out, torch.zeros_like(out))
         elif self.aggregation == "mean":
             # Check if mask is batched (B, V, V) or shared (1, V, V) / (V, V)
             if mask.dim() == 3:
@@ -94,7 +90,10 @@ class GraphConvolution(nn.Module):
                     degrees = degrees.expand(batch_size, -1, -1)
             else:  # (V, V)
                 degrees = (
-                    mask.sum(dim=-1).view(1, num_nodes, 1).expand(batch_size, -1, -1).clamp(min=1)
+                    mask.sum(dim=-1)
+                    .view(1, num_nodes, 1)
+                    .expand(batch_size, -1, -1)
+                    .clamp(min=1)
                 )
 
             if mask.dim() == 2:
@@ -105,7 +104,8 @@ class GraphConvolution(nn.Module):
             out = torch.bmm(mask, support)
             out = out / degrees
         else:
-            out = torch.bmm(mask.expand(batch_size, -1, -1), support)
+            mask = _batch_adjacency(mask, batch_size)
+            out = torch.bmm(mask, support)
 
         if self.bias is not None:
             out += self.bias

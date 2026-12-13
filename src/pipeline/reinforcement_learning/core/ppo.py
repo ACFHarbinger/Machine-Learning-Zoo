@@ -10,11 +10,15 @@ from typing import Any, cast
 
 import torch
 from torch import nn
-from torchrl.collectors import SyncDataCollector
+
+try:
+    from torchrl.collectors import SyncDataCollector
+except ImportError:  # torchrl >= 0.10 renamed this to Collector
+    from torchrl.collectors import Collector as SyncDataCollector
 from torchrl.data import LazyTensorStorage, ReplayBuffer
 from torchrl.objectives import ClipPPOLoss, ValueEstimators
 
-from ...utils.registry import register_pipeline
+from ....utils.registry import register_pipeline
 from ...base import BaseModule
 
 
@@ -138,7 +142,11 @@ class RLLightningModule(BaseModule):
         for _ in range(self.ppo_epochs):
             for _i, sub_batch in enumerate(self.replay_buffer):
                 loss_vals = self.loss_module(sub_batch)
-                loss_value = loss_vals["loss_objective"] + loss_vals["loss_critic"] + loss_vals["loss_entropy"]
+                loss_value = (
+                    loss_vals["loss_objective"]
+                    + loss_vals["loss_critic"]
+                    + loss_vals["loss_entropy"]
+                )
 
                 # Manual Optimization (if Automatic is disabled) or we accumulate
                 # Since PL expects 1 loss per step, this nested loop is unusual.

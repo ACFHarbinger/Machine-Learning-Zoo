@@ -1,0 +1,7 @@
+# Set Transformer — ISAB/SAB encoder + PMA pooling (src.models.sets.set_transformer)
+name: set_transformer
+input_dim: 8
+output_dim: 1
+hidden_dim: 32
+num_heads: 4
+num_inds: 8           # inducing points for ISAB (O(N m) attention)
